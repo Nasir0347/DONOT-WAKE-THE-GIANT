@@ -48,6 +48,10 @@ let scene: GameScene;
 let screen: Screen = "play";
 let back: Screen = "home";
 let selectedWorld = 0;
+let selectedMission = 1;
+let presentation: Simulation | undefined;
+let previewCanvas: HTMLCanvasElement | null = null;
+let previewAge = 0;
 let previewSkin = 0;
 let result: View["result"];
 let lastRun = { points: 0, time: 0, distance: 0 };
@@ -66,7 +70,15 @@ let longTasks = 0;
 const held = new Set<string>();
 const pending = { jump: false, interact: false, decoy: false };
 const runPointers = new Set<number>();
-let joy: { id: number; x: number; y: number; el: HTMLElement } | undefined;
+let joy:
+  | {
+      id: number;
+      x: number;
+      y: number;
+      radius: number;
+      el: HTMLElement;
+    }
+  | undefined;
 let move = { x: 0, z: 0 };
 const step = 1 / 60;
 let resumeTo: Level | undefined;
@@ -77,6 +89,7 @@ const view = (): View => ({
   save: saves.value,
   screen,
   world: selectedWorld,
+  mission: selectedMission,
   previewSkin,
   result,
   total: lastRun,
@@ -94,7 +107,40 @@ function resetInput() {
   move = { x: 0, z: 0 };
 }
 function drawUI() {
+  if (scene && screen !== "error") {
+    const mission = screen === "worlds" || screen === "levels";
+    const level = mission
+      ? campaign[selectedWorld * 10]
+      : screen === "home"
+        ? campaign[0]
+        : sim.level;
+    if (level !== sim.level) {
+      if (presentation?.level !== level) presentation = new Simulation(level);
+    } else presentation = undefined;
+    if (scene.level !== level)
+      scene.load(
+        level,
+        saves.value.settings.quality,
+        skins[saves.value.skin].color,
+      );
+    scene.shot = mission
+      ? "mission"
+      : screen === "home"
+        ? "home"
+        : screen === "shop"
+          ? "shop"
+          : screen === "win" || screen === "final"
+            ? "win"
+            : screen === "fail"
+              ? "fail"
+              : "game";
+    scene.setSkin(
+      skins[screen === "shop" ? previewSkin : saves.value.skin].color,
+    );
+  }
   ui.render(view(), coverVariant);
+  previewCanvas = ui.root.querySelector("canvas[data-scene-preview]");
+  previewAge = 1;
 }
 function show(next: Screen) {
   if (next === "shop") previewSkin = saves.value.skin;
@@ -102,6 +148,10 @@ function show(next: Screen) {
   resetInput();
   platform.play(next === "play");
   drawUI();
+  if (next === "win" || next === "final") {
+    const x = scene.aspect < 0.95 ? -0.33 : -2.42;
+    scene.effect({ type: "win", p: { x, z: 2.65 } });
+  }
 }
 function settings() {
   audio.settings = saves.value.settings;
@@ -271,8 +321,21 @@ async function action(value: string) {
     show("home");
     return;
   }
+  if (value === "worlds") {
+    selectedMission = unlocked(saves.value);
+    selectedWorld = Math.floor((selectedMission - 1) / 10);
+    show("worlds");
+    return;
+  }
+  if (value === "mission-play") {
+    if (
+      Math.floor((selectedMission - 1) / 10) === selectedWorld &&
+      selectedMission <= unlocked(saves.value)
+    )
+      load(campaign[selectedMission - 1]);
+    return;
+  }
   if (
-    value === "worlds" ||
     value === "modes" ||
     value === "shop" ||
     value === "achievements" ||
@@ -318,12 +381,29 @@ async function action(value: string) {
   }
   const [prefix, id] = value.split(":");
   const n = Number(id);
-  if (prefix === "world" && themesWorldValid(n)) {
+  if (prefix === "world" && Number.isInteger(n) && n >= 0 && n < 10) {
     selectedWorld = n;
+    const first = n * 10 + 1,
+      highest = unlocked(saves.value);
+    selectedMission = highest >= first ? Math.min(first + 9, highest) : 0;
     show("levels");
   }
-  if (prefix === "level" && campaign[n - 1] && n <= unlocked(saves.value))
-    load(campaign[n - 1]);
+  if (
+    prefix === "select" &&
+    campaign[n - 1] &&
+    Math.floor((n - 1) / 10) === selectedWorld &&
+    n <= unlocked(saves.value)
+  ) {
+    selectedMission = n;
+    ui.root.querySelectorAll(".mission-tile").forEach((tile) => {
+      const selected = tile.getAttribute("data-action") === "select:" + n;
+      tile.classList.toggle("selected", selected);
+      tile.setAttribute("aria-pressed", String(selected));
+    });
+    ui.root.querySelector<HTMLButtonElement>(
+      '[data-action="mission-play"]',
+    )!.disabled = false;
+  }
   if (prefix === "mode" && Object.hasOwn(modeInfo, id)) chooseMode(id as Mode);
   if (prefix === "preview" && skins[n] && screen === "shop") {
     previewSkin = n;
@@ -333,21 +413,14 @@ async function action(value: string) {
       "#" + skins[n].color.toString(16).padStart(6, "0"),
     );
     preview.querySelector("strong")!.textContent = skins[n].name;
+    scene.setSkin(skins[n].color);
+    previewAge = 1;
   }
   if (prefix === "skin" && saves.purchase(n)) {
     previewSkin = n;
-    scene.skin.color.setHex(skins[n].color);
-    scene.skin.emissive.setHex(skins[n].color);
+    scene.setSkin(skins[n].color);
     drawUI();
   }
-}
-function themesWorldValid(n: number) {
-  return (
-    Number.isInteger(n) &&
-    n >= 0 &&
-    n < 10 &&
-    unlocked(saves.value) >= n * 10 + 1
-  );
 }
 function chooseDaily() {
   if (unlocked(saves.value) >= modeInfo.daily.unlock)
@@ -434,15 +507,36 @@ window.addEventListener("focus", () => {
   audio.background = document.hidden;
   audio.apply();
 });
-window.addEventListener("pointerdown", unlockAudio, { passive: true });
+window.addEventListener(
+  "pointerdown",
+  (event) => {
+    unlockAudio();
+    if (!touch && event.pointerType === "touch") {
+      touch = true;
+      ui.root.dataset.touch = "true";
+      if (screen === "play") ui.tick(view());
+    }
+  },
+  { passive: true },
+);
+window.addEventListener("resize", () => {
+  if (joy) resetInput();
+});
 function setJoy(e: PointerEvent) {
   if (!joy || e.pointerId !== joy.id) return;
   const dx = e.clientX - joy.x,
     dz = e.clientY - joy.y,
-    d = Math.max(28, Math.hypot(dx, dz));
-  move = { x: dx / d, z: dz / d };
-  joy.el.style.setProperty("--jx", move.x * 23 + "px");
-  joy.el.style.setProperty("--jz", move.z * 23 + "px");
+    distance = Math.hypot(dx, dz);
+  const deadZone = joy.radius * 0.1;
+  const strength = Math.min(
+    1,
+    Math.max(0, (distance - deadZone) / (joy.radius * 0.48)),
+  );
+  const scale = distance ? strength / distance : 0;
+  move = { x: dx * scale, z: dz * scale };
+  const travel = joy.radius * 0.48;
+  joy.el.style.setProperty("--jx", move.x * travel + "px");
+  joy.el.style.setProperty("--jz", move.z * travel + "px");
 }
 ui.root.addEventListener("pointerdown", (e) => {
   if (screen !== "play") return;
@@ -456,6 +550,7 @@ ui.root.addEventListener("pointerdown", (e) => {
       id: e.pointerId,
       x: b.x + b.width / 2,
       y: b.y + b.height / 2,
+      radius: Math.min(b.width, b.height) / 2,
       el: joystick,
     };
     joystick.setPointerCapture(e.pointerId);
@@ -540,7 +635,15 @@ function frame(now: number) {
     }
     if (sim.outcome) finish();
   }
-  scene.paint(sim, dt, playing, elapsed);
+  if (screen === "home") audio.update(0, 0, false);
+  scene.paint(presentation ?? sim, dt, playing, elapsed);
+  if (previewCanvas && (previewAge += elapsed) > 0.19) {
+    scene.copyPreview(
+      previewCanvas,
+      previewCanvas.dataset.scenePreview ?? "world",
+    );
+    previewAge = 0;
+  }
   if (!firstPaint) firstPaint = performance.now();
 }
 async function start() {
@@ -601,6 +704,11 @@ async function start() {
   platform.setLoading(false);
   running = true;
   show(cover ? "cover" : saves.value.intro ? "home" : "play");
+  if (import.meta.env.DEV && params.has("visual-review")) {
+    void import("./visual-review").then(({ installVisualReview }) =>
+      installVisualReview({ load, current: () => sim, show }),
+    );
+  }
   platform.progress(Object.keys(saves.value.stars).length);
   raf = requestAnimationFrame(frame);
   scene.renderer.domElement.addEventListener("webglcontextlost", (e) => {

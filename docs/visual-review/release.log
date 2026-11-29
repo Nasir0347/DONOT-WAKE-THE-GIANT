@@ -1,0 +1,49 @@
+
+> dont-wake-the-giant@1.0.0 release
+> node scripts/release.mjs
+
+vite v8.4.0 building client environment for basic...
+transforming...
+✓ 17 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/basic/index.html                   0.76 kB │ gzip:   0.45 kB
+dist/basic/assets/index-Bp53k8PV.css   21.82 kB │ gzip:   6.64 kB
+dist/basic/assets/index-DXm81bih.js   635.00 kB │ gzip: 167.51 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 588ms
+vite v8.4.0 building client environment for full...
+transforming...
+✓ 17 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/full/index.html                   0.76 kB │ gzip:   0.45 kB
+dist/full/assets/index-Bp53k8PV.css   21.82 kB │ gzip:   6.64 kB
+dist/full/assets/index-DlZp0H_M.js   634.99 kB │ gzip: 167.51 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 613ms
+vite v8.4.0 building client environment for standalone...
+transforming...
+✓ 17 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/standalone/index.html                   0.76 kB │ gzip:   0.45 kB
+dist/standalone/assets/index-Bp53k8PV.css   21.82 kB │ gzip:   6.64 kB
+dist/standalone/assets/index-C_xZ92Om.js   635.56 kB │ gzip: 167.77 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 592ms

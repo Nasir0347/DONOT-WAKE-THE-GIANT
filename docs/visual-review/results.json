@@ -1,0 +1,221 @@
+{
+  "captures": [
+    {
+      "name": "desktop-home",
+      "width": 1366,
+      "height": 768,
+      "screen": "home"
+    },
+    {
+      "name": "desktop-adventure",
+      "width": 1366,
+      "height": 768,
+      "screen": "worlds"
+    },
+    {
+      "name": "desktop-locked-world",
+      "width": 1366,
+      "height": 768,
+      "screen": "levels"
+    },
+    {
+      "name": "desktop-settings",
+      "width": 1366,
+      "height": 768,
+      "screen": "settings"
+    },
+    {
+      "name": "desktop-shop",
+      "width": 1366,
+      "height": 768,
+      "screen": "shop"
+    },
+    {
+      "name": "desktop-achievements",
+      "width": 1366,
+      "height": 768,
+      "screen": "achievements"
+    },
+    {
+      "name": "desktop-modes",
+      "width": 1366,
+      "height": 768,
+      "screen": "modes"
+    },
+    {
+      "name": "desktop-credits",
+      "width": 1366,
+      "height": 768,
+      "screen": "credits"
+    },
+    {
+      "name": "desktop-daily",
+      "width": 1366,
+      "height": 768,
+      "screen": "daily"
+    },
+    {
+      "name": "desktop-fail",
+      "width": 1366,
+      "height": 768,
+      "screen": "fail"
+    },
+    {
+      "name": "desktop-endless",
+      "width": 1366,
+      "height": 768,
+      "screen": "fail"
+    },
+    {
+      "name": "desktop-pause",
+      "width": 1366,
+      "height": 768,
+      "screen": "pause"
+    },
+    {
+      "name": "desktop-loading",
+      "width": 907,
+      "height": 510,
+      "screen": null
+    },
+    {
+      "name": "desktop-error",
+      "width": 907,
+      "height": 510,
+      "screen": "error"
+    },
+    {
+      "name": "mobile-portrait-adventure",
+      "width": 390,
+      "height": 844,
+      "screen": "worlds"
+    },
+    {
+      "name": "mobile-landscape-adventure",
+      "width": 844,
+      "height": 390,
+      "screen": "worlds"
+    },
+    {
+      "name": "tablet-portrait-adventure",
+      "width": 768,
+      "height": 1024,
+      "screen": "worlds"
+    },
+    {
+      "name": "tablet-landscape-adventure",
+      "width": 1080,
+      "height": 607,
+      "screen": "worlds"
+    },
+    {
+      "name": "desktop-tutorial",
+      "width": 1366,
+      "height": 768,
+      "screen": "play"
+    },
+    {
+      "name": "desktop-warning",
+      "width": 1366,
+      "height": 768,
+      "screen": "play"
+    },
+    {
+      "name": "desktop-chase",
+      "width": 1366,
+      "height": 768,
+      "screen": "fail"
+    },
+    {
+      "name": "desktop-win",
+      "width": 1366,
+      "height": 768,
+      "screen": "win"
+    },
+    {
+      "name": "desktop-final",
+      "width": 1366,
+      "height": 768,
+      "screen": "final"
+    },
+    {
+      "name": "mobile-portrait-home",
+      "width": 390,
+      "height": 844,
+      "screen": "home"
+    },
+    {
+      "name": "mobile-portrait-tutorial",
+      "width": 390,
+      "height": 844,
+      "screen": "play"
+    },
+    {
+      "name": "mobile-portrait-gameplay",
+      "width": 390,
+      "height": 844,
+      "screen": "play"
+    },
+    {
+      "name": "mobile-portrait-victory",
+      "width": 390,
+      "height": 844,
+      "screen": "win"
+    },
+    {
+      "name": "mobile-landscape-home",
+      "width": 844,
+      "height": 390,
+      "screen": "home"
+    },
+    {
+      "name": "mobile-landscape-gameplay",
+      "width": 844,
+      "height": 390,
+      "screen": "play"
+    },
+    {
+      "name": "mobile-landscape-victory",
+      "width": 844,
+      "height": 390,
+      "screen": "win"
+    },
+    {
+      "name": "tablet-portrait-home",
+      "width": 768,
+      "height": 1024,
+      "screen": "home"
+    },
+    {
+      "name": "tablet-portrait-gameplay",
+      "width": 768,
+      "height": 1024,
+      "screen": "play"
+    },
+    {
+      "name": "tablet-portrait-victory",
+      "width": 768,
+      "height": 1024,
+      "screen": "win"
+    },
+    {
+      "name": "tablet-landscape-home",
+      "width": 1080,
+      "height": 607,
+      "screen": "home"
+    },
+    {
+      "name": "tablet-landscape-gameplay",
+      "width": 1080,
+      "height": 607,
+      "screen": "play"
+    },
+    {
+      "name": "tablet-landscape-victory",
+      "width": 1080,
+      "height": 607,
+      "screen": "win"
+    }
+  ],
+  "errors": []
+}

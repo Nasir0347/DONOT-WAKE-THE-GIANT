@@ -21,10 +21,10 @@ export const themes = [
   [
     "Forgotten Temple",
     "Ancient Stone Guardian",
-    0x36534e,
-    0x6ee6b3,
-    0x071413,
-    0xc59a63,
+    0x665299,
+    0x43d9ed,
+    0x151a57,
+    0xd39962,
   ],
   ["Crystal Caverns", "Crystal Titan", 0x474061, 0xbc8dff, 0x130e29, 0x8064aa],
   [

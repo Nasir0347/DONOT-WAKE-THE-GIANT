@@ -2,7 +2,7 @@ import type { Quality } from "./scene";
 import { themes, type Level } from "./levels";
 export const saveKey = "dwg-save";
 export const skins = [
-  { name: "Glim", color: 0x62f2c9, cost: 0 },
+  { name: "Glim", color: 0xffc13e, cost: 0 },
   { name: "Original Gold", color: 0xffaf50, cost: 70 },
   { name: "Emerald", color: 0x3ded93, cost: 90 },
   { name: "Sapphire", color: 0x4c8aff, cost: 110 },

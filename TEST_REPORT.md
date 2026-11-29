@@ -15,3 +15,11 @@ See `docs/browser-chromium-release.log`, `docs/browser-route.log`, `docs/browser
 ## Submission assets
 
 The four ZIPs were extracted in memory and entries were hash-checked. The primary covers have the specified 1920 × 1080, 800 × 1200 and 800 × 800 dimensions. FFmpeg decoded the four silent H.264 exports, including both 17-second platform previews at 1920 × 1080 and 720 × 1080.
+
+## Purple-and-gold redesign
+
+The redesign passed the 17-test simulation and integration suite, eight Chromium browser checks, two WebKit browser checks, and the Firefox startup or recovery smoke check. The responsive matrix covers all ten documented CrazyGames reference sizes and four additional phone and tablet sizes. See the [visual redesign review](VISUAL_REVIEW.md) for the before-and-after gallery, package verification and outstanding device checks.
+
+## Adaptive touch controls
+
+The joystick scales from 104 to 180 CSS pixels and scales its drag response with the control size. Chromium verified joystick and action-button clearance across eight phone and tablet viewport sizes in portrait and landscape, including the right-side joystick layout. The Chromium and WebKit regression run passed 11 cases, and Vitest passed all 17 cases. [Browser test log](docs/visual-review/touch-controls.log)

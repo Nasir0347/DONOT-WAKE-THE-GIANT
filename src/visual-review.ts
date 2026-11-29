@@ -1,0 +1,109 @@
+import {
+  campaign,
+  createLevel,
+  isDanger,
+  quietRouteBlock,
+  type Level,
+} from "./levels";
+import { idle, Simulation } from "./simulation";
+import type { Screen } from "./ui";
+
+type Hooks = {
+  load: (level: Level) => void;
+  current: () => Simulation;
+  show: (screen: Screen) => void;
+};
+
+function guideThroughChamber(sim: Simulation) {
+  const level = sim.level;
+  const router = new Simulation({
+    ...level,
+    walls: [
+      ...level.walls,
+      ...level.tiles.filter((tile) => quietRouteBlock(tile.kind)),
+    ],
+  });
+  for (const target of [...level.treasures, level.exit]) {
+    for (const point of router.route(sim.player, target)) {
+      for (let frame = 0; frame < 110 && !sim.outcome; frame++) {
+        const x = point.x - sim.player.x,
+          z = point.z - sim.player.z;
+        const distance = Math.hypot(x, z);
+        if (distance < 0.06) break;
+        const scale = Math.max(0.29, distance);
+        sim.update(1 / 60, {
+          ...idle,
+          x: x / scale,
+          z: z / scale,
+          sneak: true,
+        });
+      }
+    }
+  }
+  if (sim.outcome !== "win")
+    throw Error("The review route did not reach the exit.");
+}
+
+export function installVisualReview(hooks: Hooks) {
+  Object.assign(window, {
+    giantVisualReview(view: string) {
+      switch (view) {
+        case "tutorial":
+          hooks.load(campaign[0]);
+          break;
+        case "hide": {
+          hooks.load(campaign[3]);
+          const sim = hooks.current();
+          Object.assign(sim.player, sim.level.hides[0]);
+          break;
+        }
+        case "warning":
+        case "chase": {
+          hooks.load(campaign[3]);
+          const sim = hooks.current(),
+            guardian = sim.guardians[0];
+          if (view === "chase") {
+            const near = [
+              { x: guardian.pos.x, z: guardian.pos.z + 2 },
+              { x: guardian.pos.x + 2, z: guardian.pos.z },
+              { x: guardian.pos.x - 2, z: guardian.pos.z },
+            ].find(
+              (point) => sim.open(point) && sim.sight(guardian.pos, point),
+            );
+            if (!near) throw Error("No open chase position");
+            Object.assign(sim.player, near);
+          }
+          sim.sound(guardian.pos, view === "chase" ? 100 : 42, 13);
+          for (let step = 0; step < (view === "chase" ? 45 : 3); step++)
+            sim.update(1 / 60, idle);
+          break;
+        }
+        case "win":
+        case "final": {
+          hooks.load(campaign[view === "final" ? 99 : 0]);
+          guideThroughChamber(hooks.current());
+          break;
+        }
+        case "fail": {
+          hooks.load(campaign[34]);
+          const sim = hooks.current();
+          const trap = sim.level.tiles.find((tile) => isDanger(tile.kind));
+          if (!trap) throw Error("The failure chamber has no trap");
+          Object.assign(sim.player, trap);
+          sim.time = 7 - trap.phase;
+          sim.update(1 / 60, idle);
+          break;
+        }
+        case "endless":
+          hooks.load(createLevel(3, "endless", 3201));
+          hooks.current().fail("The guardian caught Glim.");
+          break;
+        case "home":
+          hooks.show("home");
+          break;
+        default:
+          throw Error("Unknown review state: " + view);
+      }
+    },
+  });
+}

@@ -4,7 +4,12 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { active, key, random, themes, type Level, type Point } from "./levels";
 import type { Event, Simulation } from "./simulation";
 export type Quality = "auto" | "low" | "medium" | "high";
-const sizes = (mesh: T.Object3D, x: number, y: number, z: number) => {
+const sizes = <M extends T.Object3D>(
+  mesh: M,
+  x: number,
+  y: number,
+  z: number,
+) => {
   mesh.scale.set(x, y, z);
   return mesh;
 };
@@ -70,6 +75,11 @@ export class GameScene {
   samples: number[] = [];
   frameCount = 0;
   started = performance.now();
+  shot: "game" | "home" | "mission" | "shop" | "win" | "fail" = "game";
+  face!: T.Mesh<T.BufferGeometry, T.MeshBasicMaterial>;
+  faces!: [T.Texture, T.Texture];
+  arms: T.Group[] = [];
+  skinGlow!: T.Sprite;
   cover = false;
   coverVariant = 0;
   reduced = false;
@@ -134,6 +144,17 @@ export class GameScene {
       case "rock":
         g = new T.IcosahedronGeometry(0.57, 1);
         break;
+      case "crystal":
+        g = new T.LatheGeometry(
+          [
+            new T.Vector2(0, -0.6),
+            new T.Vector2(0.35, -0.41),
+            new T.Vector2(0.43, 0.21),
+            new T.Vector2(0, 0.78),
+          ],
+          6,
+        );
+        break;
       case "gem":
         g = new T.CylinderGeometry(0.09, 0.4, 1, 6, 1);
         break;
@@ -170,9 +191,9 @@ export class GameScene {
     this.materials.add(material);
     return material;
   }
-  mesh(
+  mesh<M extends T.Material>(
     name: string,
-    mat: T.Material,
+    mat: M,
     x: number,
     y: number,
     z: number,
@@ -188,19 +209,128 @@ export class GameScene {
     parent.add(m);
     return m;
   }
-  texture(draw: (ctx: CanvasRenderingContext2D) => void) {
+  texture(draw: (ctx: CanvasRenderingContext2D) => void, size = 128) {
     const c = document.createElement("canvas");
-    c.width = c.height = 128;
+    c.width = c.height = size;
     draw(c.getContext("2d")!);
     const tex = new T.CanvasTexture(c);
     tex.colorSpace = T.SRGBColorSpace;
     this.textures.push(tex);
     return tex;
   }
+  skyTexture(color: number) {
+    return this.texture((ctx) => {
+      const rng = random(8763),
+        size = 512;
+      const top = new T.Color(color).lerp(new T.Color(0x121c6e), 0.64);
+      const base = new T.Color(color).lerp(new T.Color(0x394bd1), 0.59);
+      const sky = ctx.createLinearGradient(0, 0, 0, size);
+      sky.addColorStop(0, "#080d34");
+      sky.addColorStop(0.48, "#" + top.getHexString());
+      sky.addColorStop(1, "#" + base.getHexString());
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, size, size);
+      for (const [x, y, r] of [
+        [93, 190, 177],
+        [399, 101, 147],
+        [285, 396, 211],
+      ]) {
+        const fog = ctx.createRadialGradient(x, y, 0, x, y, r);
+        fog.addColorStop(0, "#6f4ee860");
+        fog.addColorStop(1, "#495dee00");
+        ctx.fillStyle = fog;
+        ctx.fillRect(0, 0, size, size);
+      }
+      for (let i = 0; i < 145; i++) {
+        const x = rng() * size,
+          y = rng() * size * 0.87,
+          a = 0.24 + rng() * 0.54,
+          r = rng() * 0.75 + 0.22;
+        ctx.beginPath();
+        ctx.fillStyle = "rgba(181,210,255," + a + ")";
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }, 512);
+  }
+  faceTexture(sad: boolean) {
+    return this.texture((ctx) => {
+      function ellipse(
+        x: number,
+        y: number,
+        w: number,
+        h: number,
+        fill: string,
+      ) {
+        ctx.fillStyle = fill;
+        ctx.beginPath();
+        ctx.ellipse(x, y, w, h, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ellipse(19, 77, 9, 5, "#ff9238b8");
+      ellipse(109, 77, 9, 5, "#ff9238b8");
+      for (const x of [38, 90]) {
+        ellipse(x, 53, 18, 26, "#2f1743");
+        ellipse(x, 52, 15.8, 22.6, "#fff7d7");
+        ellipse(x + 2, 55, 12, 17, "#b75b2d");
+        ellipse(x + 3, 53, 10, 14, "#170d2f");
+        ellipse(x - 2, 46, 5.8, 6.4, "#fff");
+        ellipse(x + 8, 58, 2.4, 2.8, "#fff");
+        if (sad) {
+          ctx.strokeStyle = "#542328";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(x - 13, 25);
+          ctx.quadraticCurveTo(x, 29, x + 11, 18);
+          ctx.stroke();
+        }
+      }
+      ctx.fillStyle = "#3b1426";
+      ctx.strokeStyle = "#3b1426";
+      ctx.lineWidth = 4;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(51, 80);
+      if (sad) {
+        ctx.quadraticCurveTo(64, 69, 78, 80);
+        ctx.stroke();
+      } else {
+        ctx.quadraticCurveTo(65, 87, 79, 77);
+        ctx.bezierCurveTo(79, 102, 53, 106, 51, 80);
+        ctx.fill();
+        ellipse(65, 94, 8, 4, "#fa715a");
+      }
+    });
+  }
+  setSkin(color: number) {
+    this.skin.color.setHex(color);
+    this.skin.emissive.setHex(color);
+    this.skinGlow.material.color.setHex(color);
+  }
+  copyPreview(canvas: HTMLCanvasElement, kind: string) {
+    const source = this.renderer.domElement,
+      ctx = canvas.getContext("2d");
+    if (!ctx || !source.width || !source.height) return;
+    const aspect = canvas.width / canvas.height;
+    const zoom = kind === "skin" ? 0.58 : 0.88;
+    const w = Math.min(source.width, source.height * aspect) * zoom;
+    const h = w / aspect;
+    ctx.drawImage(
+      source,
+      (source.width - w) / 2,
+      (source.height - h) / 2,
+      w,
+      h,
+      0,
+      0,
+      canvas.width,
+      canvas.height,
+    );
+  }
   stoneTexture() {
     return this.texture((ctx) => {
       const rng = random(473);
-      ctx.fillStyle = "#d4d1c2";
+      ctx.fillStyle = "#d6d0ed";
       ctx.fillRect(0, 0, 128, 128);
       for (let i = 0; i < 3200; i++) {
         const v = Math.floor(rng() * 80 + 80);
@@ -223,7 +353,7 @@ export class GameScene {
       }
       const grad = ctx.createRadialGradient(68, 60, 25, 64, 64, 89);
       grad.addColorStop(0, "#fff0");
-      grad.addColorStop(1, "#0b171780");
+      grad.addColorStop(1, "#1a103e77");
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, 128, 128);
     });
@@ -255,6 +385,7 @@ export class GameScene {
       opacity,
       depthWrite: false,
       blending: T.AdditiveBlending,
+      toneMapped: false,
     });
     this.materials.add(material);
     const sprite = new T.Sprite(material);
@@ -328,7 +459,7 @@ export class GameScene {
     this.mesh("tip", mat, 0, -0.46, 0, 0.61, 0.6, 0.61, gem).rotation.z =
       Math.PI;
     this.mesh("tip", bright, 0, 0.37, 0, 0.15, 0.25, 0.15, gem);
-    this.glow(gem, 0xffaf3c, 0, 0, 0, 1.7, 0.42);
+    this.glow(gem, 0x20d6ff, 0, 0, 0, 1.7, 0.36);
     for (let i = 0; i < 3; i++)
       this.mesh(
         "rock",
@@ -417,7 +548,7 @@ export class GameScene {
     r("rock", bronze, 0, 0.78, 0.67, 0.36, 0.48, 0.18, head);
     this.rune(head, 0, 0.77, 0.78, 0.3, glow);
     const eyes: T.Mesh[] = [];
-    const eyeColor = variant % 2 ? 0xffaf67 : 0xffe394;
+    const eyeColor = variant === 3 ? 0xff50c3 : 0xce38ff;
     const eyeMat = this.mat(eyeColor, {
       emissive: eyeColor,
       emissiveIntensity: 2.4,
@@ -446,6 +577,7 @@ export class GameScene {
         head,
       );
       eyes.push(eye);
+      this.glow(eye, eyeColor, 0, 0, 0.26, 2.8, 0.73);
       r(
         "block",
         raised,
@@ -589,7 +721,7 @@ export class GameScene {
     this.setQuality(quality);
     const [, , wall, rune, sky, trim] = themes[level.world];
     const rng = random(150 + level.world);
-    this.scene.background = new T.Color(sky);
+    this.scene.background = this.skyTexture(sky);
     this.scene.fog = new T.FogExp2(sky, 0.037);
     this.glowTexture = this.makeGlow();
     const stoneMap = this.stoneTexture();
@@ -617,10 +749,91 @@ export class GameScene {
     });
     this.light.shadow.mapSize.set(1024, 1024);
     this.light.shadow.bias = -0.00045;
-    this.world.add(this.light, new T.HemisphereLight(0xc6fff0, 0x74675e, 2.6));
-    const rim = new T.DirectionalLight(rune, 2.5);
+    this.world.add(this.light, new T.HemisphereLight(0xafbdff, 0x4e3c84, 2.55));
+    const rim = new T.DirectionalLight(0x9572ff, 3.4);
     place(rim, 5, 4, -7);
     this.world.add(rim);
+    const amber = this.mat(0xffbe60, {
+      emissive: 0xff861f,
+      emissiveIntensity: 1.35,
+    });
+    const moonMaterial = new T.MeshBasicMaterial({ color: 0xf7deff });
+    this.materials.add(moonMaterial);
+    this.mesh("orb", moonMaterial, -6.4, 7.5, -20, 2.6, 2.6, 2.6);
+    this.glow(this.world, 0xb5a5ff, -6.4, 7.5, -20, 7.8, 0.38);
+    const crystal = this.mat(0x28bffa, {
+      emissive: 0x03a5f5,
+      emissiveIntensity: 0.68,
+      roughness: 0.22,
+      metalness: 0.23,
+    });
+    const moss = this.mat(0x43995b, { roughness: 0.85 });
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 4; i++) {
+        const x = side * (6.93 + (i % 2) * 0.49),
+          z = 4.2 - i * 3.3;
+        this.mesh("block", this.dark, x, -0.51, z, 1.17, 0.61, 1.15);
+        this.mesh("block", this.stone, x, -0.14, z, 1.04, 0.21, 1.04);
+        for (let j = 0; j < 3; j++) {
+          const shape = this.mesh(
+            "crystal",
+            crystal,
+            x + (j - 1) * 0.23,
+            0.48 + (j === 1 ? 0.28 : 0),
+            z + (j % 2) * 0.16,
+            0.72,
+            1 + (j === 1 ? 0.57 : 0),
+            0.72,
+          );
+          shape.rotation.z = (j - 1) * 0.22;
+        }
+        if (i % 2 === 0) this.glow(this.world, 0x08c9f6, x, 0.77, z, 2.1, 0.47);
+        for (let j = 0; j < 3; j++) {
+          const leaf = this.mesh(
+            "leaf",
+            moss,
+            x - side * 0.29,
+            0.04 + j * 0.056,
+            z - 0.51 + j * 0.1,
+            0.28,
+            0.29,
+            0.23,
+          );
+          leaf.rotation.z = (j - 1) * 0.62;
+        }
+      }
+    }
+    const archZ = -6.45;
+    for (const x of [-8.9, -6.1, -3.1, 1.4, 4.2, 7.1, 9.1]) {
+      const hh = 3.5 + rng() * 2.1;
+      for (let i = 0; i < 5; i++)
+        this.mesh(
+          "block",
+          i % 2 === 0 ? this.stone : this.dark,
+          x,
+          ((i + 0.5) * hh) / 5,
+          archZ,
+          0.88,
+          hh / 5 - 0.035,
+          0.82,
+        );
+      this.mesh("block", this.trim, x, hh + 0.03, archZ, 1.12, 0.14, 1.04);
+      this.mesh("block", this.stone, x, hh + 0.2, archZ, 1.23, 0.23, 1.1);
+    }
+    for (let i = 0; i < 12; i++) {
+      const a = (i * Math.PI) / 11;
+      this.mesh(
+        "block",
+        i % 3 === 0 ? this.trim : this.stone,
+        5.6 + Math.cos(a) * 1.61,
+        2.6 + Math.sin(a) * 1.79,
+        archZ,
+        0.57,
+        0.63,
+        0.68,
+      ).rotation.z = a - Math.PI / 2;
+    }
+    this.glow(this.world, 0xff8f22, 5.72, 1.94, archZ + 0.16, 4.4, 0.54);
     this.mesh("block", this.dark, 0, -0.92, 0, 13.95, 1.7, 11.8);
     this.mesh("block", this.stone, 0, -0.38, 0, 13.78, 0.72, 11.67);
     this.mesh("block", this.trim, 0, -0.71, 0, 13.96, 0.14, 11.84);
@@ -665,8 +878,8 @@ export class GameScene {
       this.rune(this.world, x, h * 0.55, z + 0.29, 0.42, this.runeMat);
       if (lamp) {
         this.mesh("cylinder", this.dark, x, h + 0.12, z, 0.52, 0.21, 0.52);
-        this.mesh("rock", this.runeMat, x, h + 0.34, z, 0.31, 0.46, 0.31);
-        this.glow(this.world, rune, x, h + 0.29, z, 1.85, 0.6);
+        this.mesh("rock", amber, x, h + 0.34, z, 0.31, 0.46, 0.31);
+        this.glow(this.world, 0xffa43e, x, h + 0.29, z, 2.2, 0.62);
       }
     };
     for (const [x, z, h] of [
@@ -754,8 +967,8 @@ export class GameScene {
     this.boxes = level.boxes.map((p) =>
       this.mesh("block", this.trim, p.x, 0.36, p.z, 0.74, 0.72, 0.74),
     );
-    const gold = this.mat(0xffbd52, {
-      emissive: 0xfc830e,
+    const treasureCrystal = this.mat(0x54dfff, {
+      emissive: 0x09b8ff,
       emissiveIntensity: 1.05,
       roughness: 0.23,
       metalness: 0.24,
@@ -764,7 +977,13 @@ export class GameScene {
       emissive: 0xffb940,
       emissiveIntensity: 1.7,
     });
-    level.treasures.forEach((p) => this.makeCrystal(p, gold, lightGold));
+    const lightCyan = this.mat(0xa6efff, {
+      emissive: 0x3ed3ff,
+      emissiveIntensity: 1.16,
+    });
+    level.treasures.forEach((p) =>
+      this.makeCrystal(p, treasureCrystal, lightCyan),
+    );
     if (level.decoys) {
       const p = level.bait;
       this.mesh("cylinder", this.trim, p.x, 0.13, p.z, 0.64, 0.26, 0.64);
@@ -914,34 +1133,48 @@ export class GameScene {
       roughness: 0.24,
     });
     this.mesh("orb", this.skin, 0, 0.46, 0, 0.62, 0.64, 0.62, this.orb);
-    const orbRing = this.mesh(
-      "ring",
-      this.runeMat,
+    this.skin.emissiveIntensity = 0.22;
+    this.skin.roughness = 0.29;
+    this.faces = [this.faceTexture(false), this.faceTexture(true)];
+    const faceMat = new T.MeshBasicMaterial({
+      map: this.faces[0],
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.materials.add(faceMat);
+    this.face = this.mesh(
+      "plane",
+      faceMat,
       0,
-      0.47,
-      0,
-      0.83,
-      0.83,
-      0.83,
+      0.472,
+      0.316,
+      0.53,
+      0.48,
+      1,
       this.orb,
     );
-    orbRing.rotation.x = 1.24;
-    orbRing.rotation.y = 0.32;
-    for (const x of [-0.105, 0.105]) {
-      this.mesh("orb", this.dark, x, 0.49, 0.282, 0.1, 0.164, 0.069, this.orb);
+    this.face.castShadow = false;
+    this.arms = [];
+    const boot = this.mat(0x332049, { roughness: 0.54 });
+    for (const sign of [-1, 1]) {
       this.mesh(
         "orb",
-        lightGold,
-        x - 0.012,
-        0.524,
-        0.313,
-        0.039,
-        0.052,
-        0.025,
+        boot,
+        sign * 0.12,
+        0.18,
+        0.1,
+        0.21,
+        0.13,
+        0.23,
         this.orb,
       );
+      const arm = place(new T.Group(), sign * 0.25, 0.41, 0.095);
+      this.orb.add(arm);
+      this.mesh("orb", boot, sign * 0.071, 0, 0.06, 0.137, 0.117, 0.132, arm);
+      this.arms.push(arm);
     }
-    this.glow(this.orb, color, 0, 0.46, 0, 1.72, 0.59);
+    this.skinGlow = this.glow(this.orb, color, 0, 0.46, -0.24, 1.91, 0.48);
     for (let i = 0; i < 18; i++) {
       const mat = new T.MeshBasicMaterial({
         color: rune,
@@ -1091,6 +1324,36 @@ export class GameScene {
     this.orb.position.y =
       sim.height + (sim.hidden ? -0.24 : Math.sin(anim * 4) * 0.05);
     this.orb.rotation.y = Math.sin(sim.heading) * 0.32;
+    const hero = this.shot === "home",
+      won = this.shot === "win",
+      failed = this.shot === "fail",
+      shop = this.shot === "shop";
+    const portrait = this.aspect < 0.95;
+    if (hero || won || failed || shop) {
+      place(
+        this.player,
+        shop ? 0 : portrait ? -0.33 : -2.42,
+        0,
+        shop ? 3.4 : 2.65,
+      );
+      this.player.scale.setScalar(shop ? 1.55 : portrait ? 1.93 : 2.25);
+      this.orb.position.y = won
+        ? 0.19 + (1 - Math.cos(anim * 5)) * 0.17
+        : Math.sin(anim * 2.3) * 0.029;
+      this.orb.rotation.y = shop
+        ? Math.sin(anim * 1.25) * 0.48
+        : hero
+          ? 0.15
+          : -0.14;
+    } else this.player.scale.setScalar(1.1);
+    this.face.material.map = this.faces[failed ? 1 : 0];
+    this.face.scale.y = 0.48 * (anim % 5.1 > 4.94 ? 0.2 : 1);
+    this.arms.forEach(
+      (a, i) =>
+        (a.rotation.z =
+          (i ? 1 : -1) *
+          (won ? 1.05 + Math.sin(anim * 5) * 0.34 : failed ? -0.23 : 0.1)),
+    );
     this.orb.scale.set(
       sim.hidden ? 0.63 : 1 + Math.sin(anim * 4) * 0.033,
       sim.hidden ? 0.66 : 1 - Math.sin(anim * 4) * 0.04,
@@ -1127,7 +1390,15 @@ export class GameScene {
     this.gate.scale.x = 1.37 + Math.sin(anim * 3.3) * 0.09;
     this.giants.forEach((g, i) => {
       const s = sim.guardians[i];
-      place(g.root, s.pos.x, 0.035, s.pos.z);
+      const scenic = hero || won || failed;
+      place(
+        g.root,
+        scenic && i === 0 ? (portrait ? -0.7 : -3.18) : s.pos.x,
+        0.035,
+        scenic && i === 0 ? -2.75 : s.pos.z,
+      );
+      const scale = i ? 0.6 : this.level.world === 9 ? 1.26 : 1;
+      g.root.scale.setScalar(scale * (hero || won || failed ? 1.5 : 1.12));
       const active = ["Awake", "Chasing", "Searching"].includes(s.state);
       const alert = s.state !== "Sleeping";
       const amount = active
@@ -1165,8 +1436,9 @@ export class GameScene {
             ? 0.022 + amount * 0.17
             : 0.014 + amount * 0.042;
       });
-      if (this.cover) {
-        g.eyes[0].scale.y = 0.16;
+      if (this.cover || hero) {
+        g.eyes[0].scale.y = hero ? 0.07 + Math.sin(anim * 0.75) * 0.035 : 0.16;
+        if (hero) g.eyes[1].scale.y = 0.035;
         g.glow.emissiveIntensity = 1.2;
       }
       g.ring.visible = s.state === "Investigating" || active;
@@ -1198,14 +1470,13 @@ export class GameScene {
         m.scale.setScalar(0.039 + a * 0.079);
         m.rotation.y += dt * 5;
       }
-    const portrait = this.aspect < 0.95;
     (this.scene.fog as T.FogExp2).density = portrait ? 0.018 : 0.029;
     const f = portrait
       ? Math.min(1.52, 0.96 / this.aspect)
-      : Math.max(0.94, 1.52 / this.aspect);
+      : Math.max(1.02, 1.52 / this.aspect);
     const factor = Math.min(1, dt * 3.1);
     const targetX =
-      (portrait ? 0 : -1.56) + sim.player.x * (portrait ? 0.12 : 0.11);
+      (portrait ? 0 : -0.38) + sim.player.x * (portrait ? 0.12 : 0.11);
     const targetZ =
       (portrait ? 0.28 : -0.06) +
       sim.player.z * 0.09 +
@@ -1216,11 +1487,28 @@ export class GameScene {
     const shake = this.reduced || !this.allowShake ? 0 : this.shake;
     const cameraDistance = portrait ? 1.06 + f * 0.67 : f;
     this.camera.position.set(
-      this.focus.x + 0.85 + Math.sin(t * 65) * shake,
+      this.focus.x + 2.45 + Math.sin(t * 65) * shake,
       12.45 * cameraDistance,
       14.85 * cameraDistance + this.focus.z,
     );
-    this.camera.lookAt(this.focus.x, 0.21, this.focus.z);
+    this.camera.lookAt(this.focus.x, portrait ? 0.25 : 0.89, this.focus.z);
+    if (hero || won || failed) {
+      this.camera.position.set(
+        portrait ? 0.4 : 2.42,
+        portrait ? 4.05 : 3.3,
+        portrait ? 15 : 10.65,
+      );
+      this.camera.lookAt(portrait ? -0.25 : 0.48, portrait ? 1.05 : 1.93, -0.6);
+      (this.scene.fog as T.FogExp2).density = 0.035;
+    }
+    if (this.shot === "mission") {
+      this.camera.position.set(7.6, 12.1, 13.6);
+      this.camera.lookAt(0, 0.25, -0.9);
+    }
+    if (shop) {
+      this.camera.position.set(0.05, 1.95, 6.54);
+      this.camera.lookAt(0, 0.79, 3.4);
+    }
     if (this.cover) {
       const v = this.coverVariant;
       this.camera.position.set(

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 const game = "#interface";
 type Metrics = {
+  n: number;
   x: number;
   z: number;
   elapsed: number;
@@ -107,7 +108,7 @@ test("clears First Light through the live portal and saves the award", async ({
     await page.keyboard.up("c");
   }
   await expect(
-    page.getByRole("heading", { name: "Chamber cleared" }),
+    page.getByRole("heading", { name: "Level Completed!" }),
   ).toBeVisible();
   await expect(page.locator(".award-list")).toContainText("First Escape");
   await page.reload();
@@ -163,12 +164,19 @@ test("supports all requested viewports and responsive iframe sizing", async ({
   });
   for (const [width, height] of [
     [1920, 1080],
+    [1536, 864],
     [1366, 768],
+    [1280, 720],
+    [1216, 684],
+    [1077, 606],
     [907, 510],
     [821, 462],
+    [800, 450],
+    [1080, 607],
     [390, 844],
     [360, 800],
     [844, 390],
+    [768, 1024],
   ]) {
     await page.setViewportSize({ width, height });
     await expect(
@@ -213,7 +221,7 @@ test("touch joystick moves Glim and cancel releases the input", async ({
   });
   await client.send("Input.dispatchTouchEvent", {
     type: "touchMove",
-    touchPoints: [{ x, y: y - 28, id: 1 }],
+    touchPoints: [{ x, y: y - Math.round(bounds.width * 0.34), id: 1 }],
   });
   await expect(page.locator("[data-value=count]")).toHaveText("1 / 3", {
     timeout: 15000,
@@ -280,5 +288,143 @@ test("restores progression and settings, and enters all four modes", async ({
     await expect(page.locator(game)).toHaveAttribute("data-screen", "play");
     await page.getByRole("button", { name: "Pause game" }).click();
     await page.getByRole("button", { name: "Main menu" }).click();
+  }
+});
+
+test("selects a real mission and keeps locked worlds previewable", async ({
+  page,
+}, info) => {
+  test.skip(
+    info.project.name !== "Chromium",
+    "Mission navigation runs on Chromium.",
+  );
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      "dwg-save",
+      JSON.stringify({
+        version: 1,
+        intro: true,
+        stars: { 1: 3, 2: 2, 3: 3 },
+      }),
+    ),
+  );
+  await page.goto("/nested/game/?metrics");
+  await page.getByRole("button", { name: "Missions", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Adventure" })).toBeVisible();
+  await expect(page.locator(".mission-tile")).toHaveCount(10);
+  await expect(page.locator(".world-preview")).toContainText("3/10 cleared");
+  await page.getByRole("button", { name: "World 2", exact: true }).click();
+  await expect(page.locator(".world-preview")).toContainText("Crystal Caverns");
+  await expect(page.locator(".mission-tile:disabled")).toHaveCount(10);
+  await expect(
+    page.getByRole("button", { name: "Continue", exact: true }),
+  ).toBeDisabled();
+  await expect
+    .poll(() =>
+      page.locator(".world-preview canvas").evaluate((element) => {
+        const canvas = element as HTMLCanvasElement;
+        return canvas.getContext("2d")?.getImageData(10, 10, 1, 1).data[3];
+      }),
+    )
+    .toBe(255);
+  await page.getByRole("button", { name: "World 1", exact: true }).click();
+  await page.getByRole("button", { name: /^Level 2,/ }).click();
+  await expect(page.getByRole("button", { name: /^Level 2,/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.locator(game)).toHaveAttribute("data-screen", "play");
+  expect((await metrics(page)).n).toBe(2);
+});
+
+test("scales and separates touch controls on phones and tablets", async ({
+  browser,
+}, info) => {
+  test.skip(
+    info.project.name !== "Chromium",
+    "Touch layout matrix runs on Chromium.",
+  );
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  const page = await context.newPage();
+  try {
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        "dwg-save",
+        JSON.stringify({
+          version: 1,
+          intro: true,
+          stars: Object.fromEntries(
+            Array.from({ length: 13 }, (_, i) => [i + 1, 1]),
+          ),
+          settings: { left: true },
+        }),
+      ),
+    );
+    await page.goto("/nested/game/?metrics");
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await playable(page);
+    await expect(page.locator("[data-control=decoy]")).toBeVisible();
+    const measurements = [];
+    const overlaps = (
+      a: { x: number; y: number; width: number; height: number },
+      b: { x: number; y: number; width: number; height: number },
+    ) =>
+      a.x < b.x + b.width &&
+      b.x < a.x + a.width &&
+      a.y < b.y + b.height &&
+      b.y < a.y + a.height;
+    for (const [width, height] of [
+      [320, 568],
+      [390, 844],
+      [430, 932],
+      [480, 320],
+      [568, 320],
+      [844, 390],
+      [768, 1024],
+      [1180, 820],
+    ]) {
+      await page.setViewportSize({ width, height });
+      const stick = page.locator(".joystick");
+      const expected = Math.min(
+        180,
+        Math.max(104, 0.3 * Math.min(width, height)),
+      );
+      await expect
+        .poll(async () => Math.round((await stick.boundingBox())!.width))
+        .toBe(Math.round(expected));
+      const stickBox = (await stick.boundingBox())!;
+      const hint = (await page.locator(".hint").boundingBox())!;
+      const controls = await page
+        .locator(".touch-actions button:visible")
+        .all();
+      expect(controls.length).toBeGreaterThanOrEqual(3);
+      expect(stickBox.x).toBeGreaterThan(width / 2);
+      expect(overlaps(hint, stickBox)).toBe(false);
+      for (const button of controls) {
+        const box = (await button.boundingBox())!;
+        expect(box.width).toBeGreaterThanOrEqual(56);
+        expect(overlaps(stickBox, box)).toBe(false);
+        expect(overlaps(hint, box)).toBe(false);
+        await expect(button).toBeInViewport();
+      }
+      await expect(stick).toBeInViewport();
+      measurements.push({
+        width,
+        height,
+        joystick: stickBox.width,
+        touchActions: controls.length,
+      });
+    }
+    await info.attach("touch-layout", {
+      body: JSON.stringify(measurements),
+      contentType: "application/json",
+    });
+  } finally {
+    await context.close();
   }
 });

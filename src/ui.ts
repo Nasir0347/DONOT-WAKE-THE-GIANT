@@ -2,6 +2,18 @@ import { campaign, dailySeed, distance, themes, type Mode } from "./levels";
 import { medalDetails, skins, unlocked, type Save } from "./save";
 import type { Simulation } from "./simulation";
 const paths: Record<string, string> = {
+  crown: '<path d="m3 7 4 4 5-7 5 7 4-4-2 12H5L3 7Z"/><path d="M7 16h10"/>',
+  star: '<path d="m12 2 3 6.4 7 .9-5 5 1.2 7-6.2-3.4-6.2 3.4 1.2-7-5-5 7-.9Z"/>',
+  trophy:
+    '<path d="M7 3h10v7a5 5 0 0 1-10 0V3ZM7 5H3v3a4 4 0 0 0 4 4m10-7h4v3a4 4 0 0 1-4 4m-5 3v5m-4 1h8"/>',
+  home: '<path d="m3 11 9-8 9 8M5 10v10h5v-6h4v6h5V10"/>',
+  back: '<path d="M20 12H4m7-7-7 7 7 7"/>',
+  play: '<path d="m7 4 14 8-14 8Z" fill="currentColor"/>',
+  run: '<circle cx="16" cy="4.5" r="2"/><path d="m5 11 4-4 4 1 4 4h4m-8-4-3 6 5 3v4m-5-7-4 6H2"/>',
+  hide: '<path d="M12 3c4 0 6 5 6 7l3 10H3l3-10c0-2 2-7 6-7Z"/><path d="M9 11h6"/>',
+  jump: '<path d="m5 12 7-7 7 7m-7-7v15"/>',
+  cog: '<path d="m9 3-1 3-3 1-2 3 2 2-1 4 3 2 3-1 2 4 3-2 1-3h4l1-4-3-2V6l-4-1-2-3Z"/><circle cx="12" cy="12" r="3"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v1"/>',
   eye: '<path d="M2 12s3.4-6 10-6 10 6 10 6-3.4 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.6"/>',
   gem: '<path d="m12 2 7 7-7 13-7-13 7-7Z"/><path d="M5 9h14M12 2l-3 7 3 13 3-13-3-7Z"/>',
   sound: '<path d="M3 13h3m3-4v8m3-12v16m3-12v8m3-4h3"/>',
@@ -21,7 +33,6 @@ export const icon = (name: string) =>
   `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] ?? paths.spark}</svg>`;
 const btn = (action: string, label: string, kind = "", disabled = false) =>
   `<button class="btn ${kind}" data-action="${action}" ${disabled ? "disabled" : ""}>${label}</button>`;
-const pad = (n: number) => String(n).padStart(2, "0");
 export const modeInfo: Record<
   Mode,
   { title: string; description: string; unlock: number; icon: string }
@@ -74,6 +85,7 @@ export type View = {
   screen: Screen;
   world: number;
   previewSkin: number;
+  mission: number;
   result?: { stars: number; coins: number; quiet: number; points: number };
   total: { points: number; time: number; distance: number };
   reward: boolean;
@@ -83,20 +95,21 @@ export type View = {
 const worldColor = (i: number) =>
   "#" + themes[i][3].toString(16).padStart(6, "0");
 function wrap(title: string, label: string, body: string, back = "home") {
-  return `<section class="panel" aria-label="${title}"><div class="panel-top"><span class="eyebrow">${label}</span>${btn(back, "← Back", "plain")}</div><h2>${title}</h2>${body}</section>`;
+  return `<section class="panel" aria-label="${title}"><div class="panel-top"><button class="icon-button" data-action="${back}" aria-label="Back">${icon("back")}</button><span class="eyebrow">${label}</span><button class="icon-button" data-action="home" aria-label="Home">${icon("home")}</button></div><h2>${title}</h2>${body}</section>`;
 }
 const logo = (large = false) =>
-  `<div class="wordmark ${large ? "wordmark-large" : ""}"><span>DON’T WAKE</span><strong>THE GIANT<span>.</span></strong></div>`;
+  `<div class="wordmark ${large ? "wordmark-large" : ""}">${large ? `<i class="crown">${icon("crown")}</i>` : ""}<span>DON’T WAKE</span><strong>THE GIANT</strong></div>`;
 export class UI {
   last = new Map<string, string>();
   hud = false;
   constructor(public root: HTMLElement) {}
   render(v: View, variant = 0) {
     this.last.clear();
+    this.root.classList.toggle("reduced", v.save.settings.reduced);
+    this.root.dataset.threat = "calm";
     this.hud = v.screen === "play";
     const { screen, sim, save } = v;
     const l = sim.level;
-    const stage = ((l.n - 1) % 10) + 1;
     this.root.dataset.screen = screen;
     this.root.dataset.touch = String(v.touch);
     this.root.classList.toggle("left", save.settings.left);
@@ -105,31 +118,34 @@ export class UI {
       return;
     }
     if (screen === "play") {
-      this.root.innerHTML = `<header class="topbar"><div class="brand"><span class="brand-icon">${icon("eye")}</span>${logo()}</div><div class="top-actions"><button class="icon-button" data-action="mute" aria-label="Toggle sound" aria-pressed="${save.settings.mute}">${icon(save.settings.mute ? "mute" : "sound")}</button><button class="icon-button pause-button" data-action="pause" aria-label="Pause game">${icon("pause")}<span>Pause</span></button></div></header>
-   <aside class="play-sidebar"><div class="chapter"><span class="chapter-mark">${icon("compass")}</span><span>WORLD ${pad(l.world + 1)} <i></i> ${l.mode === "story" ? "CHAMBER " + pad(stage) : modeInfo[l.mode].title.toUpperCase()}</span></div>
-   <h1>${themes[l.world][0]}</h1><p class="level-name">${l.name}</p>
-   <div class="mission"><div class="card-title"><span>${icon("gem")} TREASURE</span><strong data-value="count">0 / ${l.treasures.length}</strong></div>
-   <div class="crystal-track">${l.treasures.map((_, i) => `<span data-crystal="${i}">${icon("gem")}</span>`).join("")}</div>
-   <p data-value="objective">Collect the golden crystals.</p></div>
-   <div class="mission noise"><div class="card-title"><span>${icon("sound")} NOISE LEVEL</span><strong data-value="noise">0%</strong></div>
-   <div class="meter" role="progressbar" aria-label="Chamber noise" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div>
-   <div class="meter-labels"><span>QUIET</span><span>CRITICAL</span></div>
-   <div class="guardian-status" role="status">${icon("moon")}<span data-value="guardian">Guardian sleeping</span></div></div>
-   <div class="decoys" ${l.decoys ? "" : "hidden"}>${icon("spark")} <span data-value="decoys"></span></div>
-   </aside><div class="stage-caption"><span></span><span data-value="zone">GUARDIAN AT REST</span></div>
-   <div class="hint" role="status"><span>${icon("spark")}</span><div><strong data-value="hint-title"></strong><small data-value="hint"></small></div></div>
-   <footer class="controls"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span><span><kbd>Shift</kbd> Sprint</span><span><kbd>C</kbd> Sneak</span><span><kbd>E</kbd> Interact</span>${l.jump ? "<span><kbd>Space</kbd> Jump</span>" : ""}${l.decoys ? "<span><kbd>Q</kbd> Decoy</span>" : ""}</footer>
-   <button class="icon-button quick-restart" data-action="restart" aria-label="Restart chamber">${icon("restart")}</button>
-   <div class="touch"><div class="joystick" aria-label="Movement joystick"><span></span></div><div class="touch-actions"><button data-control="sprint" aria-label="Hold to sprint">Run</button><button data-control="interact" aria-label="Interact">Use</button>${l.jump ? '<button data-control="jump" aria-label="Jump">Jump</button>' : ""}${l.decoys ? '<button data-control="decoy" aria-label="Decoy">Echo</button>' : ""}</div></div>
-   <div class="toast" aria-live="polite"></div>`;
+      this.root.innerHTML = `<header class="game-hud">
+        <div class="level-pill hud-pill"><div class="level-number">${l.mode === "story" ? "Level " + l.n : modeInfo[l.mode].title + " " + l.n}</div><h1>${themes[l.world][0]}</h1></div>
+        <div class="crystal-pill hud-pill" aria-label="Crystals">${icon("gem")}<strong data-value="count">0 / ${l.treasures.length}</strong></div>
+        <div class="noise hud-pill"><span class="noise-label">NOISE LEVEL</span><div class="meter" role="progressbar" aria-label="Chamber noise" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div><strong data-value="noise">0%</strong></div>
+        <button class="icon-button mute-button" data-action="mute" aria-label="Toggle sound" aria-pressed="${save.settings.mute}">${icon(save.settings.mute ? "mute" : "sound")}</button>
+        <button class="icon-button pause-button" data-action="pause" aria-label="Pause game">${icon("pause")}</button>
+      <div class="guardian-status hud-pill" role="status">${icon("eye")}<span data-value="guardian">Guardian sleeping</span>${l.decoys ? '<span class="decoy-count" data-value="decoys"></span>' : ""}</div>
+      </header>
+      <div class="hint hud-pill" role="status">${icon("star")}<div><strong data-value="hint-title"></strong><small data-value="hint"></small></div></div>
+      <div class="touch"><div class="joystick" aria-label="Movement joystick"><i>▲</i><b>◀</b><span></span><b>▶</b><i>▼</i></div><div class="touch-actions">
+        <button data-control="sprint" aria-label="Hold to sprint">${icon("run")}<span>Run</span></button>
+        <button data-control="interact" aria-label="Interact" hidden>${icon("hide")}<span>Hide</span></button>
+        ${l.jump ? `<button data-control="jump" aria-label="Jump">${icon("jump")}<span>Jump</span></button>` : ""}
+        ${l.decoys ? `<button data-control="decoy" aria-label="Decoy">${icon("spark")}<span>Echo</span></button>` : ""}
+      </div></div><div class="toast" aria-live="polite"></div>`;
       this.tick(v);
       return;
     }
-    const stars = Object.values(save.stars).reduce((a, b) => a + b, 0);
     let contents = "";
-    const main = `<div class="menu-actions">${btn("continue", `Continue adventure ${icon("arrow")}`, "primary")}${btn("worlds", "Worlds")}${btn("modes", "Game modes")}${btn("shop", "Glim skins")}${btn("achievements", "Achievements")}${btn("settings", "Settings")}${btn("credits", "Credits & privacy", "plain")}</div>`;
-    if (screen === "home")
-      contents = `<section class="panel hero"><span class="eyebrow">${icon("eye")} THE GUARDIAN CHAMBERS</span>${logo(true)}<p class="lead">One Wrong Move. It's Awake.</p><p class="balance">${icon("gem")} ${save.coins} shards <span>★ ${stars} stars</span></p>${main}</section>`;
+    if (screen === "home") {
+      contents = `<div class="home-top"><div class="hud-pill currency">${icon("gem")}<strong>${save.coins}</strong><span>Shards</span></div><button class="icon-button trophy-button" data-action="achievements" aria-label="Achievements">${icon("trophy")}</button></div>
+      <section class="hero" aria-label="Main menu">
+        ${logo(true)}<p class="tagline">One Wrong Move. It’s Awake.</p>
+        ${btn("continue", `${icon("play")} <span>Play</span>`, "gold play-button")}
+        <div class="hero-links">${btn("worlds", "Missions")}${btn("modes", '<span>Modes</span><span class="sr-only">Game modes</span>').replace('data-action="modes"', 'aria-label="Game modes" data-action="modes"')}${btn("shop", "Skins").replace('data-action="shop"', 'aria-label="Glim skins" data-action="shop"')}</div>
+        <div class="hero-settings">${btn("settings", icon("cog") + " Settings")}${btn("credits", icon("info") + " Credits")}</div>
+      </section>`;
+    }
     if (screen === "pause")
       contents = wrap(
         "Chamber paused",
@@ -137,25 +153,24 @@ export class UI {
         `<p class="lead">${l.name} · ${themes[l.world][0]}</p><div class="menu-actions">${btn("resume", "Resume", "primary")}${btn("restart", "Restart chamber")}${btn("settings", "Settings")}${btn("worlds", "Worlds")}${btn("home", "Main menu")}</div>`,
         "resume",
       );
-    if (screen === "worlds")
-      contents = wrap(
-        "Choose a world",
-        "STORY ADVENTURE",
-        `<div class="cards">${themes.map((theme, i) => `<button class="world-card" style="--world:${worldColor(i)}" data-action="world:${i}"${unlocked(save) < i * 10 + 1 ? " disabled" : ""}><span class="world-index">${pad(i + 1)}</span><span><b>${theme[0]}</b><small>${theme[1]}</small></span>${icon(unlocked(save) < i * 10 + 1 ? "lock" : "arrow")}</button>`).join("")}</div>`,
-      );
-    if (screen === "levels")
-      contents = wrap(
-        themes[v.world][0],
-        `WORLD ${pad(v.world + 1)}`,
-        `<div class="levels">${campaign
-          .slice(v.world * 10, v.world * 10 + 10)
-          .map(
-            (level) =>
-              `<button data-action="level:${level.n}" ${unlocked(save) < level.n ? "disabled" : ""}><span>${pad(((level.n - 1) % 10) + 1)}</span><b>${level.name}</b><small>${unlocked(save) < level.n ? "Locked" : save.stars[level.n] ? "★".repeat(save.stars[level.n]) : "Available"}</small></button>`,
-          )
-          .join("")}</div>`,
-        "worlds",
-      );
+    if (screen === "worlds" || screen === "levels") {
+      const first = v.world * 10 + 1;
+      const available = unlocked(save);
+      const missions = campaign.slice(first - 1, first + 9);
+      const cleared = missions.filter((level) => save.stars[level.n]).length;
+      contents = `<section class="adventure panel" aria-label="Adventure">
+        <div class="panel-top"><button class="icon-button" data-action="home" aria-label="Back">${icon("back")}</button><div><h2>Adventure</h2><p>Choose your mission</p></div><button class="icon-button" data-action="home" aria-label="Home">${icon("home")}</button></div>
+        <nav class="world-tabs" aria-label="Worlds">${themes.map((theme, i) => `<button class="btn ${v.world === i ? "gold" : ""}" data-action="world:${i}" aria-current="${v.world === i}" title="${theme[0]}">World ${i + 1}</button>`).join("")}</nav>
+        <div class="adventure-body"><figure class="world-preview" style="--world:${worldColor(v.world)}"><canvas data-scene-preview="world" width="480" height="288" aria-hidden="true"></canvas><figcaption><b>${themes[v.world][0]}</b><span>${icon("star")} ${cleared}/10 cleared</span></figcaption></figure>
+        <div class="levels">${missions
+          .map((level, i) => {
+            const locked = level.n > available,
+              earned = save.stars[level.n] ?? 0;
+            return `<button class="mission-tile ${level.n === v.mission ? "selected" : ""}" data-action="select:${level.n}" aria-pressed="${level.n === v.mission}" title="${level.name}" aria-label="Level ${level.n}, ${level.name}, ${locked ? "locked" : earned ? earned + " stars" : "available"}" ${locked ? "disabled" : ""}><strong>${i + 1}</strong><span>${locked ? icon("lock") : earned ? "★".repeat(earned) : icon("play")}</span></button>`;
+          })
+          .join("")}</div></div>
+        <div class="adventure-footer">${btn("mission-play", "Continue " + icon("arrow"), "primary", v.mission < first || v.mission >= first + 10 || v.mission > available)}</div></section>`;
+    }
     if (screen === "modes")
       contents = wrap(
         "Game modes",
@@ -178,14 +193,19 @@ export class UI {
     }
     if (screen === "settings") {
       const s = save.settings;
-      const check = (k: string, label: string, val: boolean) =>
-        `<label>${label}<input type="checkbox" data-setting="${k}" ${val ? "checked" : ""}></label>`;
+      const check = (
+        k: string,
+        label: string,
+        val: boolean,
+        symbol = "spark",
+      ) =>
+        `<label><span>${icon(symbol)} ${label}</span><input type="checkbox" data-setting="${k}" ${val ? "checked" : ""}></label>`;
       const slider = (k: string, label: string, val: number) =>
-        `<label>${label}<input type="range" min="0" max="100" value="${val}" data-setting="${k}"></label>`;
+        `<label><span>${icon("sound")} ${label}</span><input type="range" min="0" max="100" value="${val}" data-setting="${k}"></label>`;
       contents = wrap(
         "Settings",
         "MAKE IT YOURS",
-        `<div class="settings">${check("mute", "Mute all audio", s.mute)}${slider("music", "Music", s.music)}${slider("effects", "Effects", s.effects)}<label>Graphics quality<select data-setting="quality">${["auto", "low", "medium", "high"].map((x) => `<option ${x === s.quality ? "selected" : ""} value="${x}">${x[0].toUpperCase() + x.slice(1)}</option>`).join("")}</select></label>${check("reduced", "Reduced motion", s.reduced)}${check("shake", "Camera shake", s.shake)}${check("left", "Right-side touch joystick", s.left)}</div>`,
+        `<div class="settings">${check("mute", "Mute all audio", s.mute, "mute")}${slider("music", "Music", s.music)}${slider("effects", "Effects", s.effects)}<label><span>${icon("eye")} Graphics quality</span><select data-setting="quality">${["auto", "low", "medium", "high"].map((x) => `<option ${x === s.quality ? "selected" : ""} value="${x}">${x[0].toUpperCase() + x.slice(1)}</option>`).join("")}</select></label>${check("reduced", "Reduced motion", s.reduced)}${check("shake", "Camera shake", s.shake)}${check("left", "Right-side touch joystick", s.left)}</div>`,
         "return",
       );
     }
@@ -194,7 +214,7 @@ export class UI {
       contents = wrap(
         "Glim skins",
         `${save.coins} SHARDS`,
-        `<div class="skin-preview" aria-live="polite" style="--world:#${preview.color.toString(16).padStart(6, "0")}"><i class="skin-orb"></i><strong>${preview.name}</strong></div>
+        `<div class="skin-preview" aria-live="polite" style="--world:#${preview.color.toString(16).padStart(6, "0")}"><canvas data-scene-preview="skin" width="200" height="132" aria-hidden="true"></canvas><strong>${preview.name}</strong></div>
         <div class="cards">${skins.map((skin, i) => `<div class="skin-card world-card" style="--world:#${skin.color.toString(16).padStart(6, "0")}"><i class="skin-orb"></i><div><b>${skin.name}</b><div class="skin-actions"><button class="btn plain" data-action="preview:${i}" aria-label="Preview ${skin.name}">Preview</button><button class="btn" data-action="skin:${i}" aria-label="${i === save.skin ? skin.name + " Equipped" : (save.owned.includes(i) ? "Equip " : "Buy ") + skin.name}" ${i === save.skin || (!save.owned.includes(i) && save.coins < skin.cost) ? "disabled" : ""}>${i === save.skin ? "Equipped" : save.owned.includes(i) ? "Equip" : skin.cost + " shards"}</button></div></div></div>`).join("")}</div>`,
       );
     }
@@ -220,10 +240,10 @@ export class UI {
           : won
             ? endless
               ? "Portal secured"
-              : "Chamber cleared"
+              : "Level Completed!"
             : endless
               ? "Endless results"
-              : "The chamber wins";
+              : "Try again, Glim!";
       const row = r
         ? `<div class="result-stats"><span><b>${r.coins}</b> shards earned</span><span><b>${r.quiet}%</b> quiet time</span><span><b>${endless ? v.total.points : r.points}</b> points</span></div>`
         : "";
@@ -238,19 +258,40 @@ export class UI {
           ? "CAMPAIGN COMPLETE"
           : modeInfo[l.mode].title.toUpperCase(),
         `<p class="lead">${screen === "final" ? "Glim escaped all ten worlds and carried the ancient light home." : won ? l.name : sim.reason}</p>
-   ${won && r ? `<div class="result-stars" aria-label="${r.stars} stars">${"★".repeat(r.stars)}<span>${"★".repeat(3 - r.stars)}</span></div><p class="star-rule">Escape · 65% quiet time · Peak under 55% and under 90s</p>` : ""}${row}
+   ${won && r ? `<div class="result-stars" aria-label="${r.stars} stars">${[0, 1, 2].map((i) => `<i class="${i < r.stars ? "earned" : ""}">${icon("star")}</i>`).join("")}</div><p class="star-rule">Escape · 65% quiet time · Peak under 55% and under 90s</p>` : ""}${row}
    ${endless ? `<p>Run ${Math.floor(v.total.time)}s · ${Math.floor(v.total.distance)}m · Best ${save.endless.points} points</p>` : ""}
    ${sim.awards.size ? `<p class="award-list">${[...sim.awards].join(" · ")}</p>` : ""}
    ${won ? "" : "<p>Walk to lower your noise. Look for the lit alcoves when a guardian searches.</p>"}
-   <div class="menu-actions">${next ? btn("next", l.mode === "rush" ? "Next checkpoint" : "Next chamber", "primary") : ""}${btn("restart", won ? "Replay" : "Retry", won ? "" : "primary")}${won && v.reward ? btn("reward", "Watch ad for 15 bonus shards", "", v.ad) : ""}${btn(l.mode === "story" ? "worlds" : "modes", l.mode === "story" ? "World selection" : "Game modes")}${v.ad ? '<p role="status">Waiting for advertisement…</p>' : ""}</div>`,
+   <div class="menu-actions">${next ? btn("next", l.mode === "rush" ? "Next checkpoint" : l.mode === "story" ? "Next level" : "Next chamber", "primary") : ""}${btn("restart", won ? "Replay" : "Retry", won ? "" : "primary")}${won && v.reward ? btn("reward", "Watch ad for 15 bonus shards", "", v.ad) : ""}${btn("home", icon("home") + " Menu")}${v.ad ? '<p role="status">Waiting for advertisement…</p>' : ""}</div>`,
       );
     }
     if (screen === "error")
       contents = `<section class="panel"><span class="eyebrow">GRAPHICS UNAVAILABLE</span><h2>WebGL 2 required</h2><p>Enable hardware acceleration in your browser or open the game in a WebGL 2 compatible browser.</p>${btn("reload", "Reload", "primary")}</section>`;
-    this.root.innerHTML = `<div class="veil">${contents}</div>`;
-    this.root
-      .querySelector<HTMLElement>("button.primary,button:not([disabled])")
-      ?.focus();
+    const full =
+      screen === "home" || screen === "worlds" || screen === "levels";
+    const resultScreen =
+      screen === "win" || screen === "final" || screen === "fail";
+    const won = screen === "win" || screen === "final";
+    const confetti = won
+      ? `<div class="confetti" aria-hidden="true">${Array.from(
+          { length: 30 },
+          (_, i) => {
+            const x = (i * 31 + 10) % 96,
+              y = (i * 17 + 8) % 75,
+              angle = (i * 47) % 180;
+            return `<i style="--x:${x}%;--y:${y}%;--angle:${angle}deg;--delay:${(i % 6) * 35}ms"></i>`;
+          },
+        ).join("")}</div>`
+      : "";
+    this.root.innerHTML = `<div class="veil ${full ? "scenic" : ""} ${resultScreen ? "result-veil" : ""}">${confetti}${contents}</div>`;
+    const selectedTab = this.root.querySelector('[aria-current="true"]');
+    selectedTab?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    this.root.classList.toggle("reduced", save.settings.reduced);
+    const focus =
+      this.root.querySelector<HTMLElement>(
+        ".play-button, button.primary:not([disabled])",
+      ) ?? this.root.querySelector<HTMLElement>("button:not([disabled])");
+    focus?.focus({ preventScroll: true });
   }
   set(name: string, text: string) {
     if (this.last.get(name) === text) return;
@@ -278,24 +319,32 @@ export class UI {
     this.set("noise", n + "%");
     this.set("guardian", "Guardian " + g.state.toLowerCase());
     this.set("count", `${s.collected} / ${l.treasures.length}`);
-    this.set(
-      "objective",
-      s.portal
-        ? "Exit portal open. Get to safety."
-        : "Collect the golden crystals.",
+    this.set("decoys", s.decoys ? `· ${s.decoys} echo` : "");
+    this.root.dataset.threat =
+      g.state === "Chasing" || g.state === "Awake"
+        ? "chase"
+        : g.state === "Sleeping"
+          ? "calm"
+          : "alert";
+    const hide = l.hides.some((p) => distance(p, s.player) < 0.64);
+    const push = s.boxes.some((p) => distance(p, s.player) < 1.32);
+    const interact = this.root.querySelector<HTMLButtonElement>(
+      '[data-control="interact"]',
     );
-    this.set(
-      "zone",
-      g.state === "Sleeping" ? "GUARDIAN AT REST" : g.state.toUpperCase(),
-    );
-    this.set("decoys", `${s.decoys} echo stones`);
-    if (this.last.get("crystals") !== String(s.collected)) {
-      this.last.set("crystals", String(s.collected));
-      this.root
-        .querySelectorAll("[data-crystal]")
-        .forEach((e, i) => e.classList.toggle("filled", i < s.collected));
+    if (interact) {
+      interact.hidden = !hide && !push && !s.hidden;
+      interact.querySelector("span")!.textContent = s.hidden
+        ? "Leave"
+        : hide
+          ? "Hide"
+          : "Push";
     }
-    let title = "Keep it quiet",
+    const echo = this.root.querySelector<HTMLButtonElement>(
+      '[data-control="decoy"]',
+    );
+    if (echo) echo.hidden = s.decoys === 0;
+    const remaining = l.treasures.length - s.collected;
+    let title = `Collect ${remaining} more ${remaining === 1 ? "crystal" : "crystals"}`,
       hint = v.touch
         ? "Release Run to move quietly."
         : "Walk to keep noise low. Hold C to sneak.";
@@ -312,11 +361,13 @@ export class UI {
       hint = "Move to leave the alcove.";
     } else if (l.hides.some((p) => distance(p, s.player) < 0.68)) {
       title = "A safe alcove";
-      hint = v.touch ? "Tap Use to hide." : "Press E to hide or leave.";
+      hint = v.touch
+        ? "Tap Hide in the lit alcove."
+        : "Press E to hide or leave.";
     } else if (s.boxes.some((p) => distance(p, s.player) < 1.32)) {
       title = "Move the stone crate";
       hint = v.touch
-        ? "Tap Use to push it. It makes noise."
+        ? "Tap Push to move the crate."
         : "Press E to push. Moving stone makes noise.";
     } else if (g.state === "Chasing" || g.state === "Awake") {
       title = "The giant is awake";

@@ -1,0 +1,40 @@
+
+> dont-wake-the-giant@1.0.0 test:e2e
+> playwright test --project Chromium --project WebKit --reporter=list
+
+[2m[WebServer] [22m(node:12480) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[2m[WebServer] [22m(Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 20 tests using 1 worker
+
+(node:12304) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:12304) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok  1 [Chromium] › tests\browser\game.spec.ts:18:1 › renders nested production assets and reports engine support (6.1s)
+  ok  2 [Chromium] › tests\browser\game.spec.ts:42:1 › clears First Light through the live portal and saves the award (27.2s)
+  ok  3 [Chromium] › tests\browser\game.spec.ts:76:1 › keyboard movement, collection, pause, restart and bounded render resources (9.9s)
+  ok  4 [Chromium] › tests\browser\game.spec.ts:117:1 › supports all requested viewports and responsive iframe sizing (23.3s)
+  ok  5 [Chromium] › tests\browser\game.spec.ts:143:1 › touch joystick moves Glim and cancel releases the input (9.8s)
+  ok  6 [Chromium] › tests\browser\game.spec.ts:192:1 › restores progression and settings, and enters all four modes (1.5m)
+  ok  7 [Chromium] › tests\browser\game.spec.ts:265:1 › selects a real mission and keeps locked worlds previewable (21.2s)
+  ok  8 [Chromium] › tests\browser\game.spec.ts:320:1 › scales and separates touch controls on phones and tablets (50.4s)
+  ok  9 [Chromium] › tests\browser\game.spec.ts:390:1 › persists the mobile sliders and starts the floating pad under the thumb (26.0s)
+  ok 10 [Chromium] › tests\browser\packages.spec.ts:2:1 › extracted ZIPs load and handle SDK availability (25.8s)
+(node:5352) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:5352) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 11 [WebKit] › tests\browser\game.spec.ts:18:1 › renders nested production assets and reports engine support (3.0s)
+  -  12 [WebKit] › tests\browser\game.spec.ts:42:1 › clears First Light through the live portal and saves the award
+  ok 13 [WebKit] › tests\browser\game.spec.ts:76:1 › keyboard movement, collection, pause, restart and bounded render resources (4.0s)
+  -  14 [WebKit] › tests\browser\game.spec.ts:117:1 › supports all requested viewports and responsive iframe sizing
+  -  15 [WebKit] › tests\browser\game.spec.ts:143:1 › touch joystick moves Glim and cancel releases the input
+  -  16 [WebKit] › tests\browser\game.spec.ts:192:1 › restores progression and settings, and enters all four modes
+  -  17 [WebKit] › tests\browser\game.spec.ts:265:1 › selects a real mission and keeps locked worlds previewable
+  -  18 [WebKit] › tests\browser\game.spec.ts:320:1 › scales and separates touch controls on phones and tablets
+  -  19 [WebKit] › tests\browser\game.spec.ts:390:1 › persists the mobile sliders and starts the floating pad under the thumb
+  -  20 [WebKit] › tests\browser\packages.spec.ts:2:1 › extracted ZIPs load and handle SDK availability
+
+  8 skipped
+  12 passed (5.2m)

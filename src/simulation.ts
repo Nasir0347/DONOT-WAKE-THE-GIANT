@@ -5,9 +5,14 @@ import {
   key,
   neighbors,
   isDanger,
+  type Hazard,
   type Level,
   type Point,
 } from "./levels";
+export type FailureCause = Hazard | "guardian";
+export const visionHalfAngle = Math.PI * 0.29;
+const visionRange = 4.8;
+const searchRadius = 1.1;
 export type State =
   | "Sleeping"
   | "Restless"
@@ -64,6 +69,7 @@ export type Event = {
     | "glass"
     | "warning"
     | "decoy"
+    | "echo"
     | "hide"
     | "step"
     | "wake"
@@ -89,6 +95,7 @@ export type Guardian = {
   step: number;
   route: Point[];
   repath: number;
+  cueUntil: number;
   target: string;
 };
 export class Simulation {
@@ -103,6 +110,10 @@ export class Simulation {
   peak = 0;
   quiet = 0;
   collected = 0;
+  bonusCollected = 0;
+  bonusRemaining: Set<string>;
+  echoes: { at: number; point: Point; power: number }[] = [];
+  lastGlass = -Infinity;
   decoys: number;
   events: Event[] = [];
   awards = new Set<string>();
@@ -110,10 +121,12 @@ export class Simulation {
   boxes: Point[];
   walls: Set<string>;
   tiles: Map<string, Level["tiles"][number]>;
+  lanterns: Point[];
   broken = new Set<string>();
   guardians: Guardian[];
   outcome: "win" | "fail" | null = null;
   reason = "";
+  failureCause: FailureCause | null = null;
   portal = false;
   stepAge = 0;
   impactCooldown = 0;
@@ -123,9 +136,11 @@ export class Simulation {
   constructor(public level: Level) {
     this.player = { ...level.spawn };
     this.remaining = new Set(level.treasures.map(key));
+    this.bonusRemaining = new Set(level.fork.bonus.map(key));
     this.boxes = level.boxes.map((p) => ({ ...p }));
     this.walls = new Set(level.walls.map(key));
     this.tiles = new Map(level.tiles.map((t) => [key(t), t]));
+    this.lanterns = level.tiles.filter((t) => t.kind === "lantern");
     this.decoys = level.decoys;
     this.guardians = level.guardians.map((home) => ({
       home,
@@ -140,6 +155,7 @@ export class Simulation {
       step: 0,
       route: [],
       repath: 0,
+      cueUntil: 0,
       target: "",
     }));
   }
@@ -158,6 +174,7 @@ export class Simulation {
     radius: number,
     kind: Event["type"] = "impact",
   ) {
+    if (kind === "glass" && power >= 25) this.lastGlass = this.time;
     this.noise = Math.min(100, this.noise + power);
     this.peak = Math.max(this.peak, this.noise);
     if (power >= 7 || kind === "step") this.emit(kind, p, power);
@@ -168,6 +185,11 @@ export class Simulation {
       if (power >= 7 || g.heard >= 25) {
         g.echo = { ...p };
         g.repath = 0;
+        if (power >= 7) {
+          g.cueUntil = this.time + 2.7;
+          if (g.state !== "Chasing" && d > 0.05)
+            g.facing = Math.atan2(p.x - g.pos.x, p.z - g.pos.z);
+        }
       }
     }
   }
@@ -183,13 +205,63 @@ export class Simulation {
     for (let j = 1; j < samples; j++) {
       const f = j / samples;
       if (
-        this.walls.has(
-          key(round({ x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f })),
+        !this.open(
+          round({ x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f }),
         )
       )
         return false;
     }
     return true;
+  }
+  sightRange(at: Point) {
+    return this.level.world !== 5 ||
+      this.lanterns.some((t) => distance(t, at) < 1.3)
+      ? visionRange
+      : 2.35;
+  }
+  canSee(g: Guardian, p: Point) {
+    const dx = p.x - g.pos.x,
+      dz = p.z - g.pos.z,
+      d = Math.hypot(dx, dz);
+    return (
+      d < this.sightRange(p) &&
+      (d < searchRadius ||
+        dx * Math.sin(g.facing) + dz * Math.cos(g.facing) >=
+          d * Math.cos(visionHalfAngle)) &&
+      this.sight(g.pos, p)
+    );
+  }
+  visionRay(g: Guardian, angle: number) {
+    const x = Math.sin(angle),
+      z = Math.cos(angle);
+    for (let length = 0.22; length <= visionRange; length += 0.22) {
+      const p = { x: g.pos.x + x * length, z: g.pos.z + z * length };
+      if (!this.open(round(p)) || length > this.sightRange(p))
+        return length - 0.22;
+    }
+    return visionRange;
+  }
+  reflect(origin: Point) {
+    const candidates = [
+      { x: origin.x - 2, z: origin.z },
+      { x: origin.x + 2, z: origin.z },
+      { x: origin.x, z: origin.z - 2 },
+      { x: origin.x, z: origin.z + 2 },
+      ...neighbors(origin),
+    ];
+    candidates.push(
+      ...this.level.fork.quiet.filter((p) => distance(p, origin) < 5),
+    );
+    const open = candidates.filter(
+      (p) => this.open(p) && distance(p, origin) > 0,
+    );
+    const first = open[0];
+    const second = first && open.find((p) => key(p) !== key(first));
+    if (first && second)
+      this.echoes.push(
+        { at: this.time + 0.38, point: first, power: 16 },
+        { at: this.time + 0.84, point: second, power: 12 },
+      );
   }
   route(a: Point, b: Point) {
     const start = round(a),
@@ -252,14 +324,7 @@ export class Simulation {
     g.age += dt;
     g.heard = Math.max(0, g.heard - (g.state === "Sleeping" ? 5 : 7) * dt);
     const d = distance(g.pos, this.player);
-    const lit =
-      this.level.world !== 5 ||
-      d < 2.35 ||
-      Array.from(this.tiles.values()).some(
-        (t) => t.kind === "lantern" && distance(t, this.player) < 1.3,
-      );
-    const visible =
-      !this.hidden && lit && d < 4.8 && this.sight(g.pos, this.player);
+    const visible = !this.hidden && this.canSee(g, this.player);
     if (visible) g.lastSeen = { ...this.player };
     let ready = g.age >= stateRules[g.state];
     const threshold = this.level.difficulty * 9;
@@ -334,10 +399,14 @@ export class Simulation {
         break;
     }
   }
-  fail(reason: string) {
+  fail(
+    reason: string,
+    cause: FailureCause = this.time - this.lastGlass < 6 ? "glass" : "guardian",
+  ) {
     if (!this.outcome) {
       this.outcome = "fail";
       this.reason = reason;
+      this.failureCause = cause;
       this.emit("fail");
     }
   }
@@ -359,6 +428,12 @@ export class Simulation {
     if (this.outcome) return;
     this.time += dt;
     this.impactCooldown -= dt;
+    for (let i = this.echoes.length - 1; i >= 0; i--) {
+      const echo = this.echoes[i];
+      if (echo.at > this.time) continue;
+      this.echoes.splice(i, 1);
+      this.sound(echo.point, echo.power, 10, "echo");
+    }
     this.noise = Math.max(0, this.noise - 7.4 * dt);
     if (this.noise < 30) this.quiet += dt;
     const hide = this.level.hides.find((p) => distance(p, this.player) < 0.62);
@@ -390,6 +465,8 @@ export class Simulation {
           ![
             this.level.exit,
             ...this.level.treasures,
+            ...this.level.fork.quiet,
+            ...this.level.fork.shortcut,
             ...this.level.hides,
             ...this.level.guardians,
             this.level.bait,
@@ -415,6 +492,7 @@ export class Simulation {
     const sprint = input.sprint && !input.sneak;
     const speed = this.hidden ? 0 : input.sneak ? 1.5 : sprint ? 4.6 : 2.8;
     const scale = Math.max(1, magnitude);
+    const gentle = input.sneak || (!sprint && magnitude < 0.55);
     this.velocity.x +=
       ((input.x / scale) * speed - this.velocity.x) *
       Math.min(1, dt * friction);
@@ -463,8 +541,7 @@ export class Simulation {
       this.stepAge = 0;
       this.sound(
         this.player,
-        (tile?.kind === "snow" ? 0.27 : 1) *
-          (input.sneak ? 0.6 : sprint ? 9 : 2.3),
+        (tile?.kind === "snow" ? 0.27 : 1) * (gentle ? 0.6 : sprint ? 9 : 2.3),
         sprint ? 9 : 4,
         "step",
       );
@@ -472,9 +549,10 @@ export class Simulation {
     if (tile && this.height < 0.26 && distance(tile, this.player) < 0.53) {
       if (tile.kind === "glass" && !this.broken.has(key(tile))) {
         this.broken.add(key(tile));
-        this.sound(tile, 41, 12, "glass");
+        this.sound(tile, gentle ? 12 : sprint ? 45 : 33, 12, "glass");
       }
       if (tile.kind === "resonance" && !this.broken.has(key(tile))) {
+        if (this.level.world === 8) this.reflect(tile);
         const queue = [tile];
         this.broken.add(key(tile));
         for (const t of queue) {
@@ -491,7 +569,18 @@ export class Simulation {
       if (isDanger(tile.kind) && active(tile, this.time))
         this.fail(
           `Glim was caught by ${tile.kind === "vanish" ? "a fading platform" : "the " + tile.kind}.`,
+          tile.kind,
         );
+    }
+    if (this.outcome) return;
+    for (const p of this.level.fork.bonus) {
+      if (
+        distance(p, this.player) < 0.49 &&
+        this.bonusRemaining.delete(key(p))
+      ) {
+        this.bonusCollected++;
+        this.emit("collect", p, undefined, "Bonus crystal!");
+      }
     }
     for (const p of this.level.treasures)
       if (this.remaining.has(key(p)) && distance(p, this.player) < 0.52) {
@@ -535,13 +624,19 @@ export function score(sim: Simulation) {
     sim.outcome === "win"
       ? 1 + Number(quiet >= 65) + Number(sim.peak < 55 && sim.time < 90)
       : 0;
-  const coins = stars ? sim.collected * 5 + stars * 4 + sim.awards.size * 2 : 0;
+  const coins = stars
+    ? sim.collected * 5 +
+      sim.bonusCollected * 6 +
+      stars * 4 +
+      sim.awards.size * 2
+    : 0;
   return {
     quiet,
     stars,
     coins,
     points:
       sim.collected * 100 +
+      sim.bonusCollected * 140 +
       stars * 75 +
       sim.awards.size * 50 +
       Math.floor(sim.distance * 2),

@@ -428,3 +428,71 @@ test("scales and separates touch controls on phones and tablets", async ({
     await context.close();
   }
 });
+
+test("persists the mobile sliders and starts the floating pad under the thumb", async ({
+  browser,
+}, info) => {
+  test.skip(info.project.name !== "Chromium", "Chromium touch input emulation");
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto("/nested/game/?metrics");
+    await playable(page);
+    await page.getByRole("button", { name: "Pause game" }).click();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("slider", { name: "Joystick size" }).press("End");
+    await page
+      .getByRole("slider", { name: "Joystick sensitivity" })
+      .press("End");
+    await page.getByRole("checkbox", { name: "Floating joystick" }).check();
+    await page.reload();
+    await playable(page);
+    await expect(page.locator(game)).toHaveAttribute("data-floating", "true");
+    expect(
+      await page.evaluate(
+        () => JSON.parse(localStorage.getItem("dwg-save")!).settings,
+      ),
+    ).toMatchObject({
+      stickSize: 120,
+      stickSensitivity: 150,
+      floatingStick: true,
+    });
+    const stick = page.locator(".joystick");
+    const base = (await stick.boundingBox())!;
+    expect(base.width).toBeGreaterThan(140);
+    const client = await context.newCDPSession(page);
+    const x = Math.round(base.x + base.width / 2 + 18),
+      y = Math.round(base.y - 17);
+    await client.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x, y, id: 1 }],
+    });
+    await expect
+      .poll(async () => {
+        const b = (await stick.boundingBox())!;
+        return Math.round(b.y + b.height / 2);
+      })
+      .toBe(y);
+    expect((await metrics(page)).z).toBe(4);
+    await client.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x, y: y - 43, id: 1 }],
+    });
+    await expect(page.locator("[data-value=count]")).toHaveText("1 / 3", {
+      timeout: 17000,
+    });
+    await client.send("Input.dispatchTouchEvent", {
+      type: "touchCancel",
+      touchPoints: [],
+    });
+    await expect
+      .poll(async () => Math.round((await stick.boundingBox())!.y))
+      .toBe(Math.round(base.y));
+  } finally {
+    await context.close();
+  }
+});

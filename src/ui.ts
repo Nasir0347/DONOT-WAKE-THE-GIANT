@@ -1,4 +1,11 @@
-import { campaign, dailySeed, distance, themes, type Mode } from "./levels";
+import {
+  campaign,
+  dailySeed,
+  distance,
+  themes,
+  worldFeature,
+  type Mode,
+} from "./levels";
 import { medalDetails, skins, unlocked, type Save } from "./save";
 import type { Simulation } from "./simulation";
 const paths: Record<string, string> = {
@@ -86,6 +93,7 @@ export type View = {
   world: number;
   previewSkin: number;
   mission: number;
+  retryHint?: string;
   result?: { stars: number; coins: number; quiet: number; points: number };
   total: { points: number; time: number; distance: number };
   reward: boolean;
@@ -113,6 +121,11 @@ export class UI {
     this.root.dataset.screen = screen;
     this.root.dataset.touch = String(v.touch);
     this.root.classList.toggle("left", save.settings.left);
+    this.root.dataset.floating = String(save.settings.floatingStick);
+    this.root.style.setProperty(
+      "--stick-scale",
+      String(save.settings.stickSize / 100),
+    );
     if (screen === "cover") {
       this.root.innerHTML = `<div class="cover cover-${variant}">${variant === 3 ? "" : logo(true)}</div>`;
       return;
@@ -124,10 +137,10 @@ export class UI {
         <div class="noise hud-pill"><span class="noise-label">NOISE LEVEL</span><div class="meter" role="progressbar" aria-label="Chamber noise" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div><strong data-value="noise">0%</strong></div>
         <button class="icon-button mute-button" data-action="mute" aria-label="Toggle sound" aria-pressed="${save.settings.mute}">${icon(save.settings.mute ? "mute" : "sound")}</button>
         <button class="icon-button pause-button" data-action="pause" aria-label="Pause game">${icon("pause")}</button>
-      <div class="guardian-status hud-pill" role="status">${icon("eye")}<span data-value="guardian">Guardian sleeping</span>${l.decoys ? '<span class="decoy-count" data-value="decoys"></span>' : ""}</div>
+      <div class="guardian-status hud-pill" role="status">${icon("eye")}<span data-value="guardian">Guardian sleeping</span>${l.decoys ? '<span class="decoy-count" data-value="decoys"></span>' : ""}<span class="bonus-count" data-value="bonus" hidden></span></div>
       </header>
       <div class="hint hud-pill" role="status">${icon("star")}<div><strong data-value="hint-title"></strong><small data-value="hint"></small></div></div>
-      <div class="touch"><div class="joystick" aria-label="Movement joystick"><i>▲</i><b>◀</b><span></span><b>▶</b><i>▼</i></div><div class="touch-actions">
+      <div class="touch"><div class="stick-zone"><div class="joystick" aria-label="Movement joystick"><i>▲</i><b>◀</b><span></span><b>▶</b><i>▼</i></div></div><div class="touch-actions">
         <button data-control="sprint" aria-label="Hold to sprint">${icon("run")}<span>Run</span></button>
         <button data-control="interact" aria-label="Interact" hidden>${icon("hide")}<span>Hide</span></button>
         ${l.jump ? `<button data-control="jump" aria-label="Jump">${icon("jump")}<span>Jump</span></button>` : ""}
@@ -200,12 +213,18 @@ export class UI {
         symbol = "spark",
       ) =>
         `<label><span>${icon(symbol)} ${label}</span><input type="checkbox" data-setting="${k}" ${val ? "checked" : ""}></label>`;
-      const slider = (k: string, label: string, val: number) =>
-        `<label><span>${icon("sound")} ${label}</span><input type="range" min="0" max="100" value="${val}" data-setting="${k}"></label>`;
+      const slider = (
+        k: string,
+        label: string,
+        val: number,
+        min = 0,
+        max = 100,
+      ) =>
+        `<label><span>${icon("sound")} ${label}</span><input type="range" min="${min}" max="${max}" value="${val}" data-setting="${k}"></label>`;
       contents = wrap(
         "Settings",
         "MAKE IT YOURS",
-        `<div class="settings">${check("mute", "Mute all audio", s.mute, "mute")}${slider("music", "Music", s.music)}${slider("effects", "Effects", s.effects)}<label><span>${icon("eye")} Graphics quality</span><select data-setting="quality">${["auto", "low", "medium", "high"].map((x) => `<option ${x === s.quality ? "selected" : ""} value="${x}">${x[0].toUpperCase() + x.slice(1)}</option>`).join("")}</select></label>${check("reduced", "Reduced motion", s.reduced)}${check("shake", "Camera shake", s.shake)}${check("left", "Right-side touch joystick", s.left)}</div>`,
+        `<div class="settings">${check("mute", "Mute all audio", s.mute, "mute")}${slider("music", "Music", s.music)}${slider("effects", "Effects", s.effects)}<label><span>${icon("eye")} Graphics quality</span><select data-setting="quality">${["auto", "low", "medium", "high"].map((x) => `<option ${x === s.quality ? "selected" : ""} value="${x}">${x[0].toUpperCase() + x.slice(1)}</option>`).join("")}</select></label>${check("reduced", "Reduced motion", s.reduced)}${check("shake", "Camera shake", s.shake)}${check("left", "Right-side touch joystick", s.left)}${slider("stickSize", "Joystick size", s.stickSize, 80, 120)}${slider("stickSensitivity", "Joystick sensitivity", s.stickSensitivity, 60, 150)}${check("floatingStick", "Floating joystick", s.floatingStick)}</div>`,
         "return",
       );
     }
@@ -245,7 +264,7 @@ export class UI {
               ? "Endless results"
               : "Try again, Glim!";
       const row = r
-        ? `<div class="result-stats"><span><b>${r.coins}</b> shards earned</span><span><b>${r.quiet}%</b> quiet time</span><span><b>${endless ? v.total.points : r.points}</b> points</span></div>`
+        ? `<div class="result-stats"><span><b>${r.coins}</b> shards earned</span>${won && sim.bonusCollected ? `<span><b>${sim.bonusCollected}</b> bonus crystals</span>` : ""}<span><b>${r.quiet}%</b> quiet time</span><span><b>${endless ? v.total.points : r.points}</b> points</span></div>`
         : "";
       const next =
         won &&
@@ -261,7 +280,7 @@ export class UI {
    ${won && r ? `<div class="result-stars" aria-label="${r.stars} stars">${[0, 1, 2].map((i) => `<i class="${i < r.stars ? "earned" : ""}">${icon("star")}</i>`).join("")}</div><p class="star-rule">Escape · 65% quiet time · Peak under 55% and under 90s</p>` : ""}${row}
    ${endless ? `<p>Run ${Math.floor(v.total.time)}s · ${Math.floor(v.total.distance)}m · Best ${save.endless.points} points</p>` : ""}
    ${sim.awards.size ? `<p class="award-list">${[...sim.awards].join(" · ")}</p>` : ""}
-   ${won ? "" : "<p>Walk to lower your noise. Look for the lit alcoves when a guardian searches.</p>"}
+   ${!won && v.retryHint ? `<details class="retry-hint"><summary>Show a retry hint</summary><p>${v.retryHint}</p></details>` : ""}
    <div class="menu-actions">${next ? btn("next", l.mode === "rush" ? "Next checkpoint" : l.mode === "story" ? "Next level" : "Next chamber", "primary") : ""}${btn("restart", won ? "Replay" : "Retry", won ? "" : "primary")}${won && v.reward ? btn("reward", "Watch ad for 15 bonus shards", "", v.ad) : ""}${btn("home", icon("home") + " Menu")}${v.ad ? '<p role="status">Waiting for advertisement…</p>' : ""}</div>`,
       );
     }
@@ -319,6 +338,9 @@ export class UI {
     this.set("noise", n + "%");
     this.set("guardian", "Guardian " + g.state.toLowerCase());
     this.set("count", `${s.collected} / ${l.treasures.length}`);
+    this.set("bonus", "· +" + s.bonusCollected + " bonus");
+    this.root.querySelector<HTMLElement>("[data-value=bonus]")!.hidden =
+      !s.bonusCollected;
     this.set("decoys", s.decoys ? `· ${s.decoys} echo` : "");
     this.root.dataset.threat =
       g.state === "Chasing" || g.state === "Awake"
@@ -353,7 +375,7 @@ export class UI {
       hint = v.touch
         ? "Drag the joystick to guide Glim."
         : "Use WASD or arrow keys to move Glim.";
-    } else if (s.portal) {
+    } else if (s.portal && distance(s.player, l.fork.quiet[0]) >= 1.65) {
       title = "The portal is open";
       hint = "Follow the glowing arch to escape.";
     } else if (s.hidden) {
@@ -375,13 +397,27 @@ export class UI {
     } else if (
       g.state === "Investigating" ||
       g.state === "Suspicious" ||
-      g.state === "Restless"
+      g.state === "Restless" ||
+      g.state === "Searching" ||
+      g.state === "Partially awake" ||
+      g.cueUntil > s.time
     ) {
       title = "It heard something";
-      hint = "Go quiet while it checks the last sound.";
+      hint = "Stay outside the search light and marked sound ring.";
     } else if (l.n === 1 && s.collected === 1 && !s.broken.size) {
       title = "Watch your step";
       hint = "The pale glass ahead makes noise when you cross it.";
+    } else if (distance(s.player, l.fork.quiet[0]) < 1.65) {
+      title = "Choose your route";
+      hint = "Teal leads to cover. Gold marks the risky bonus shortcut.";
+    } else if (
+      l.fork.shortcut.slice(1, -1).some((p) => distance(s.player, p) < 0.85)
+    ) {
+      title = "Bonus shortcut";
+      hint = worldFeature[l.world].tip;
+    } else if (l.world > 0 && s.time < 4) {
+      title = themes[l.world][0];
+      hint = worldFeature[l.world].tip;
     } else if (l.decoys && s.decoys === l.decoys && s.time < 11) {
       title = "Draw the guardian away";
       hint = v.touch

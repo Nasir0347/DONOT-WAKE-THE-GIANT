@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { campaign, createLevel, key } from "../src/levels";
+import { RetryHints } from "../src/retry-hints";
 import { idle, score, Simulation, type Input } from "../src/simulation";
 import { parseSave, SaveStore, unlocked, type StoragePort } from "../src/save";
 import { Platform, type SDK } from "../src/platform";
@@ -8,6 +9,43 @@ const step = (s: Simulation, seconds: number, input: Partial<Input> = {}) => {
     s.update(1 / 60, { ...idle, ...input });
 };
 describe("fixed-step gameplay", () => {
+  it("turns toward a heard sound and clips the vision cue at cover", () => {
+    const sim = new Simulation(campaign[0]),
+      guardian = sim.guardians[0];
+    guardian.pos = { x: 0, z: 0 };
+    sim.sound({ x: 3, z: 0 }, 32, 10);
+    expect(guardian.facing).toBeCloseTo(Math.PI / 2);
+    expect(guardian.cueUntil).toBeGreaterThan(sim.time);
+    expect(sim.visionRay(guardian, guardian.facing)).toBeLessThan(1);
+    expect(sim.canSee(guardian, { x: 3, z: 0 })).toBe(false);
+  });
+  it("reflects an echo from two distinct points and slides farther on ice", () => {
+    const echo = new Simulation(campaign[80]);
+    Object.assign(echo.player, { x: 4, z: 4 });
+    step(echo, 0.95);
+    expect(
+      new Set(echo.events.filter((e) => e.type === "echo").map((e) => key(e.p)))
+        .size,
+    ).toBe(2);
+    const ice = new Simulation(campaign[20]);
+    const ordinary = new Simulation(campaign[0]);
+    for (const sim of [ice, ordinary]) {
+      Object.assign(sim.player, { x: 4, z: 2 });
+      sim.velocity.z = -1;
+      step(sim, 0.17);
+    }
+    expect(ice.player.z).toBeLessThan(ordinary.player.z);
+  });
+  it("offers retry advice after two matching failures and clears it on success", () => {
+    const hints = new RetryHints(),
+      level = campaign[30];
+    expect(hints.record(level, "lava")).toBeUndefined();
+    expect(hints.record(level, "guardian")).toBeUndefined();
+    expect(hints.record(level, "lava")).toContain("lava");
+    expect(hints.record(campaign[31], "lava")).toBeUndefined();
+    hints.record(level, null);
+    expect(hints.record(level, "lava")).toBeUndefined();
+  });
   it("decays noise and observes positional hearing", () => {
     const sim = new Simulation(campaign[0]);
     const g = sim.guardians[0];
@@ -97,6 +135,22 @@ describe("save transactions", () => {
     expect(parseSave('{"version":1,"skin":5,"stars":{"4":99}}')).toMatchObject({
       skin: 0,
       stars: { 4: 3 },
+    });
+  });
+  it("bounds joystick preferences and defaults old saves", () => {
+    expect(parseSave('{"version":1}').settings).toMatchObject({
+      stickSize: 100,
+      stickSensitivity: 100,
+      floatingStick: false,
+    });
+    expect(
+      parseSave(
+        '{"version":1,"settings":{"stickSize":999,"stickSensitivity":0,"floatingStick":true}}',
+      ).settings,
+    ).toMatchObject({
+      stickSize: 120,
+      stickSensitivity: 60,
+      floatingStick: true,
     });
   });
   it("persists stars, settings and equipped skins without duplicate rewards", () => {

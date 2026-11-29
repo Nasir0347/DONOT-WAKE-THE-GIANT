@@ -132,6 +132,9 @@ export class Audio {
         this.tone(75, 0.96, 0.21, "sawtooth", 0, this.effects, 37);
         this.grit(0.38, 620);
         break;
+      case "echo":
+        this.tone(640, 0.24, 0.055, "sine", 0, this.effects, 380);
+        break;
       case "decoy":
         this.tone(417, 0.6, 0.12, "triangle", 0, this.effects, 123);
         break;

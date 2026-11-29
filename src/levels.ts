@@ -226,6 +226,11 @@ export function random(seed: number) {
   };
 }
 export type Mode = "story" | "endless" | "daily" | "rush";
+export type Fork = {
+  quiet: Point[];
+  shortcut: Point[];
+  bonus: Point[];
+};
 export type Level = {
   n: number;
   world: number;
@@ -244,7 +249,53 @@ export type Level = {
   jump: boolean;
   guardians: Point[];
   difficulty: number;
+  fork: Fork;
 };
+export const worldFeature: { tile: Hazard; tip: string }[] = [
+  { tile: "glass", tip: "Glass cracks loudly. Sneak to muffle the sound." },
+  {
+    tile: "resonance",
+    tip: "Touch one chime crystal and nearby crystals answer.",
+  },
+  { tile: "ice", tip: "Ice carries your momentum. Slow down before turning." },
+  { tile: "lava", tip: "Lava pulses. Wait for its glow to dim." },
+  { tile: "gear", tip: "Watch the gears, then cross during the pause." },
+  {
+    tile: "shadow",
+    tip: "Shadows shorten the giant’s sight. Lanterns reveal Glim.",
+  },
+  { tile: "wind", tip: "Wind shifts Glim sideways. Steer against the gust." },
+  { tile: "boulder", tip: "Boulders move in a rhythm. Cross after they pass." },
+  {
+    tile: "resonance",
+    tip: "Chime crystals echo twice from different directions.",
+  },
+  {
+    tile: "barrier",
+    tip: "Time the royal barrier, then cross before it cycles.",
+  },
+];
+
+function chamberFork(stage: number): Fork {
+  const entrance = { x: 4, z: 5 },
+    exit = { x: 4, z: 0 };
+  return {
+    quiet: [
+      entrance,
+      { x: 5, z: 5 },
+      ...[5, 4, 3, 2, 1, 0].map((z) => ({ x: 6, z })),
+      { x: 5, z: 0 },
+      exit,
+    ],
+    shortcut: [entrance, ...[4, 3, 2, 1].map((z) => ({ x: 4, z })), exit],
+    bonus: [
+      { x: 4, z: 3 },
+      { x: 4, z: 1 },
+      ...(stage >= 6 ? [{ x: 4, z: 2 }] : []),
+    ],
+  };
+}
+
 export function dailySeed(date = new Date()) {
   return Number(date.toISOString().slice(0, 10).replaceAll("-", ""));
 }
@@ -261,7 +312,7 @@ export function createLevel(n: number, mode: Mode = "story", seed = 0): Level {
     exit = { x: 4, z: -3 };
   const hides = [
     { x: -4, z: 2 },
-    { x: 3, z: 1 },
+    { x: 6, z: 2 },
     { x: -3, z: -3 },
   ];
   const guardians = [{ x: -1, z: -4 }];
@@ -283,21 +334,42 @@ export function createLevel(n: number, mode: Mode = "story", seed = 0): Level {
           { x: 2, z: 0 },
         ].slice(0, 3 + Number(stage >= 3) + Number(stage >= 7));
   const boxes = n > 3 ? [{ x: 2, z: 3 }] : [];
+  const fork = chamberFork(stage);
+  const cover = [3, 5].flatMap((x) => [1, 2, 3, 4].map((z) => ({ x, z })));
+  const forkTiles: Tile[] = [
+    {
+      x: 4,
+      z: 4,
+      kind: world === 1 || world === 8 ? "resonance" : "glass",
+      phase: 0,
+    },
+    { x: 4, z: 2, kind: worldFeature[world].tile, phase: stage % 4 },
+  ];
+  if (world === 1) forkTiles.push({ x: 4, z: 3, kind: "resonance", phase: 0 });
+  if (world === 5) forkTiles.push({ x: 6, z: 3, kind: "lantern", phase: 0 });
   const reserved = new Set(
-    [spawn, exit, bait, ...hides, ...guardians, ...treasures, ...boxes].map(
-      key,
-    ),
+    [
+      spawn,
+      exit,
+      bait,
+      ...hides,
+      ...guardians,
+      ...treasures,
+      ...boxes,
+      ...fork.quiet,
+      ...fork.shortcut,
+      ...cover,
+      ...[0, 1, 2, 3].map((x) => ({ x, z: 5 })),
+    ].map(key),
   );
-  const walls: Point[] = [];
-  const tiles: Tile[] = [];
+  const walls: Point[] = [...cover];
+  const tiles: Tile[] = [...forkTiles];
   if (n === 1 && mode === "story") {
     walls.push(
       { x: -2, z: 1 },
       { x: -2, z: 2 },
       { x: 1, z: 0 },
       { x: 1, z: -1 },
-      { x: 4, z: 2 },
-      { x: 4, z: 3 },
       { x: -5, z: -2 },
     );
     tiles.push({ x: 0, z: 1, kind: "glass", phase: 0 });
@@ -345,6 +417,7 @@ export function createLevel(n: number, mode: Mode = "story", seed = 0): Level {
   const level = {
     n,
     world,
+    fork,
     name: mode === "story" ? titles[world][stage] : `Chamber ${n}`,
     mode,
     seed,
@@ -362,10 +435,12 @@ export function createLevel(n: number, mode: Mode = "story", seed = 0): Level {
     difficulty: Math.min(1.25, (mode === "story" ? n - 1 : n * 4) / 100),
   };
   // Preserve a permanent route around timed surfaces and movable obstructions.
-  while (walls.length && validate(level).length)
+  while (walls.length > cover.length && validate(level).length)
     walls.splice(walls.length - 1, 1);
   while (tiles.length && validate(level).length) {
-    const index = tiles.findIndex((t) => quietRouteBlock(t.kind));
+    const index = tiles.findIndex(
+      (t, i) => i >= forkTiles.length && quietRouteBlock(t.kind),
+    );
     if (index < 0) break;
     tiles.splice(index, 1);
   }
@@ -396,7 +471,12 @@ export function reachable(start: Point, open: (p: Point) => boolean) {
 }
 export function validate(
   level: Level,
-  extra = new Set(level.tiles.filter((t) => quietRouteBlock(t.kind)).map(key)),
+  extra = new Set(
+    [
+      ...level.tiles.filter((t) => quietRouteBlock(t.kind)),
+      ...level.fork.shortcut.slice(1, -1),
+    ].map(key),
+  ),
 ) {
   const blocked = new Set([...level.walls, ...level.boxes].map(key));
   const open = (p: Point) =>
@@ -432,6 +512,37 @@ export function validate(
     errors.push("no safe interval");
   if (level.tiles.some((t) => t.kind === "resonance") && level.decoys < 1)
     errors.push("echo stones unavailable");
+  const { quiet, shortcut, bonus } = level.fork;
+  const physicallyOpen = (p: Point) => inBounds(p) && !blocked.has(key(p));
+  const routeValid = (route: Point[], canUse: (p: Point) => boolean) =>
+    route.every((p, i) => canUse(p) && (!i || distance(route[i - 1], p) === 1));
+  if (
+    !routeValid(quiet, open) ||
+    !quiet.some((p) => level.hides.some((h) => key(h) === key(p)))
+  )
+    errors.push("quiet path lacks cover or passable floor");
+  if (!routeValid(shortcut, physicallyOpen) || shortcut.length >= quiet.length)
+    errors.push("shortcut is not a shorter passable path");
+  if (
+    key(quiet[0]) !== key(shortcut[0]) ||
+    key(quiet.at(-1)!) !== key(shortcut.at(-1)!)
+  )
+    errors.push("routes do not share endpoints");
+  if (
+    !shortcut.some((p) =>
+      level.tiles.some((t) => key(p) === key(t) && quietRouteBlock(t.kind)),
+    )
+  )
+    errors.push("shortcut lacks risk");
+  if (
+    bonus.length < 2 ||
+    bonus.some(
+      (p) =>
+        !shortcut.slice(1, -1).some((s) => key(p) === key(s)) ||
+        level.treasures.some((t) => key(t) === key(p)),
+    )
+  )
+    errors.push("bonus crystals must stay on the shortcut");
   if (level.treasures.length !== new Set(level.treasures.map(key)).size)
     errors.push("duplicate treasure");
   return errors;

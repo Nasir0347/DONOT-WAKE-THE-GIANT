@@ -359,7 +359,7 @@ select:focus-visible {
   font-size: 0.76rem;
 }
 #interface[data-touch="true"] {
-  --stick: clamp(104px, 30vmin, 180px);
+  --stick: calc(clamp(104px, 30vmin, 180px) * var(--stick-scale, 1));
   --action-size: clamp(56px, 15vmin, 82px);
   --action-gap: clamp(6px, 2vmin, 10px);
   --touch-footprint: max(
@@ -380,7 +380,22 @@ select:focus-visible {
   bottom: var(--safe-bottom);
   pointer-events: none;
 }
+.stick-zone {
+  position: relative;
+  flex: none;
+  width: var(--stick);
+  height: var(--stick);
+  touch-action: none;
+}
+#interface[data-floating="true"][data-touch="true"] .stick-zone::before {
+  content: "";
+  position: absolute;
+  inset: -35px -14px -9px;
+  pointer-events: auto;
+  touch-action: none;
+}
 .touch .joystick {
+  translate: var(--float-x, 0px) var(--float-y, 0px);
   width: var(--stick);
   aspect-ratio: 1;
   flex: none;
@@ -1405,6 +1420,17 @@ button.world-card:hover:not(:disabled) {
     rotate: 40deg;
     opacity: 0.46;
   }
+}
+.bonus-count {
+  color: var(--gold);
+}
+.retry-hint {
+  margin-top: 10px;
+  color: var(--gold);
+}
+.retry-hint summary {
+  cursor: pointer;
+  padding: 8px;
 }
 .result-veil > .panel {
   position: relative;

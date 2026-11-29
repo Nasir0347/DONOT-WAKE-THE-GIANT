@@ -85,6 +85,9 @@ export type Settings = {
   reduced: boolean;
   shake: boolean;
   left: boolean;
+  stickSize: number;
+  stickSensitivity: number;
+  floatingStick: boolean;
 };
 type RecordScore = { points: number; time: number; distance: number };
 export type Save = {
@@ -118,6 +121,9 @@ const defaultSettings: Settings = {
   reduced: false,
   shake: true,
   left: false,
+  stickSize: 100,
+  stickSensitivity: 100,
+  floatingStick: false,
 };
 export function newSave(): Save {
   return {
@@ -199,8 +205,16 @@ export function parseSave(raw: string | null): Save {
     reduced: s.reduced === true,
     shake: s.shake !== false,
     left: s.left === true,
+    stickSize: joystickPreference(s.stickSize, 80, 120),
+    stickSensitivity: joystickPreference(s.stickSensitivity, 60, 150),
+    floatingStick: s.floatingStick === true,
   };
   return fresh;
+}
+export function joystickPreference(value: unknown, min: number, max: number) {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.max(min, Math.min(max, Math.round(value)))
+    : 100;
 }
 export type StoragePort = {
   getItem: (key: string) => string | null;

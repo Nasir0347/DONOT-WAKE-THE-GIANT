@@ -7,11 +7,69 @@ import {
   active,
   isDanger,
   quietRouteBlock,
+  type Point,
   key,
   type Mode,
 } from "../src/levels";
 import { idle, Simulation } from "../src/simulation";
+function walk(sim: Simulation, p: Point) {
+  for (let i = 0; i < 130 && !sim.outcome; i++) {
+    const x = p.x - sim.player.x,
+      z = p.z - sim.player.z,
+      d = Math.hypot(x, z);
+    if (d < 0.06) return;
+    sim.update(1 / 60, {
+      ...idle,
+      x: x / Math.max(0.29, d),
+      z: z / Math.max(0.29, d),
+      sneak: true,
+    });
+  }
+}
 describe("chamber validation", () => {
+  it("traverses both paths in every chamber and collects all optional shortcut crystals", () => {
+    for (const level of campaign) {
+      for (const variant of ["quiet", "shortcut"] as const) {
+        const sim = new Simulation(level);
+        const route = level.fork[variant];
+        const router = new Simulation({
+          ...level,
+          walls: [
+            ...level.walls,
+            ...level.fork.shortcut.slice(1, -1),
+            ...level.tiles.filter((t) => quietRouteBlock(t.kind)),
+          ],
+        });
+        for (const p of router.route(sim.player, route[0])) walk(sim, p);
+        for (const p of route.slice(1)) {
+          const tile = sim.tiles.get(key(p));
+          if (tile && isDanger(tile.kind)) {
+            let wait = 0;
+            while (
+              Array.from({ length: 9 }, (_, i) =>
+                active(tile, sim.time + i * 0.14),
+              ).some(Boolean) &&
+              wait++ < 250
+            ) {
+              sim.update(1 / 60, idle);
+            }
+          }
+          walk(sim, p);
+        }
+        expect(
+          sim.outcome,
+          level.name + " " + variant + " " + sim.reason,
+        ).toBeNull();
+        expect(
+          key({ x: Math.round(sim.player.x), z: Math.round(sim.player.z) }),
+          level.name + " " + variant,
+        ).toBe(key(route.at(-1)!));
+        expect(sim.bonusCollected, level.name + " " + variant).toBe(
+          variant === "quiet" ? 0 : level.fork.bonus.length,
+        );
+      }
+    }
+  });
   it("validates all 100 campaign levels with permanent routes", () => {
     expect(campaign).toHaveLength(100);
     for (const l of campaign) expect(validate(l), l.name).toEqual([]);

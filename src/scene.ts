@@ -2,7 +2,7 @@ import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { active, key, random, themes, type Level, type Point } from "./levels";
-import type { Event, Simulation } from "./simulation";
+import { visionHalfAngle, type Event, type Simulation } from "./simulation";
 export type Quality = "auto" | "low" | "medium" | "high";
 const sizes = <M extends T.Object3D>(
   mesh: M,
@@ -32,6 +32,8 @@ type Giant = {
   eyes: T.Mesh[];
   glow: T.MeshStandardMaterial;
   ring: T.Mesh;
+  vision: T.Mesh<T.BufferGeometry, T.MeshBasicMaterial>;
+  search: T.Mesh;
 };
 export class GameScene {
   renderer: T.WebGLRenderer;
@@ -52,6 +54,7 @@ export class GameScene {
   giants: Giant[] = [];
   boxes: T.Mesh[] = [];
   tileMeshes = new Map<string, T.Mesh>();
+  trapProps = new Map<string, T.Mesh>();
   rings: T.Mesh[] = [];
   bursts: T.Mesh[] = [];
   sparks!: T.Points;
@@ -447,7 +450,7 @@ export class GameScene {
       rune,
     );
   }
-  makeCrystal(p: Point, mat: T.Material, bright: T.Material) {
+  makeCrystal(p: Point, mat: T.Material, bright: T.Material, bonus = false) {
     const root = place(new T.Group(), p.x, 0, p.z);
     this.world.add(root);
     this.mesh("cylinder", this.trim, 0, 0.035, 0, 0.67, 0.07, 0.67, root);
@@ -459,7 +462,7 @@ export class GameScene {
     this.mesh("tip", mat, 0, -0.46, 0, 0.61, 0.6, 0.61, gem).rotation.z =
       Math.PI;
     this.mesh("tip", bright, 0, 0.37, 0, 0.15, 0.25, 0.15, gem);
-    this.glow(gem, 0x20d6ff, 0, 0, 0, 1.7, 0.36);
+    this.glow(gem, bonus ? 0xffb228 : 0x20d6ff, 0, 0, 0, 1.7, 0.36);
     for (let i = 0; i < 3; i++)
       this.mesh(
         "rock",
@@ -661,7 +664,28 @@ export class GameScene {
     const ring = r("ring", glow, 0, 0.08, 0, 2.05, 2.05, 2.05, root);
     ring.rotation.x = Math.PI / 2;
     ring.visible = false;
-    return { root, head, torso, arms, feet, eyes, glow, ring };
+    const coneGeometry = new T.BufferGeometry();
+    coneGeometry.setAttribute(
+      "position",
+      new T.BufferAttribute(new Float32Array(12 * 9), 3),
+    );
+    this.merged.push(coneGeometry);
+    const coneMaterial = new T.MeshBasicMaterial({
+      color: 0xffac45,
+      side: T.DoubleSide,
+      transparent: true,
+      opacity: 0.19,
+      depthWrite: false,
+    });
+    this.materials.add(coneMaterial);
+    const vision = new T.Mesh(coneGeometry, coneMaterial);
+    vision.frustumCulled = false;
+    vision.visible = false;
+    this.world.add(vision);
+    const search = this.mesh("ring", coneMaterial, 0, 0.086, 0, 2.2, 2.2, 2.2);
+    search.rotation.x = Math.PI / 2;
+    search.visible = false;
+    return { root, head, torso, arms, feet, eyes, glow, ring, vision, search };
   }
   batchArchitecture() {
     const groups = new Map<T.Material, T.Mesh[]>();
@@ -717,6 +741,7 @@ export class GameScene {
     this.boxes = [];
     this.treasure.clear();
     this.tileMeshes.clear();
+    this.trapProps.clear();
     this.level = level;
     this.setQuality(quality);
     const [, , wall, rune, sky, trim] = themes[level.world];
@@ -963,6 +988,33 @@ export class GameScene {
       this.mesh("block", this.dark, p.x, 0.9, p.z - 0.29, 0.92, 0.21, 0.47);
       this.rune(this.world, p.x, 0.9, p.z - 0.03, 0.25, this.runeMat);
     }
+    const quietMarker = this.mat(0x6effef, {
+      emissive: 0x09aab8,
+      emissiveIntensity: 0.9,
+    });
+    const riskMarker = this.mat(0xfbbf51, {
+      emissive: 0xdd7b13,
+      emissiveIntensity: 0.95,
+    });
+    for (const [route, material] of [
+      [level.fork.quiet, quietMarker],
+      [level.fork.shortcut, riskMarker],
+    ] as const) {
+      route.slice(1, -1).forEach((point, index) => {
+        const next = route[index + 2];
+        const mark = this.mesh(
+          "block",
+          material,
+          point.x,
+          0.074,
+          point.z,
+          0.13,
+          0.025,
+          0.29,
+        );
+        mark.rotation.y = Math.atan2(next.x - point.x, next.z - point.z);
+      });
+    }
     this.batchArchitecture();
     this.boxes = level.boxes.map((p) =>
       this.mesh("block", this.trim, p.x, 0.36, p.z, 0.74, 0.72, 0.74),
@@ -983,6 +1035,9 @@ export class GameScene {
     });
     level.treasures.forEach((p) =>
       this.makeCrystal(p, treasureCrystal, lightCyan),
+    );
+    level.fork.bonus.forEach((p) =>
+      this.makeCrystal(p, lightGold, lightGold, true),
     );
     if (level.decoys) {
       const p = level.bait;
@@ -1027,6 +1082,22 @@ export class GameScene {
         0.94,
       );
       this.tileMeshes.set(key(p), m);
+      if (p.kind === "boulder" || p.kind === "barrier") {
+        const stone = p.kind === "boulder";
+        const prop = this.mesh(
+          stone ? "rock" : "block",
+          material,
+          p.x,
+          0.35,
+          p.z,
+          stone ? 0.62 : 0.86,
+          stone ? 0.62 : 0.75,
+          stone ? 0.62 : 0.14,
+        );
+        prop.visible = false;
+        prop.castShadow = false;
+        this.trapProps.set(key(p), prop);
+      }
       if (p.kind === "resonance" || p.kind === "lantern") {
         this.mesh(
           p.kind === "resonance" ? "gem" : "rock",
@@ -1360,7 +1431,7 @@ export class GameScene {
       1,
     );
     for (const [id, g] of this.treasure) {
-      g.visible = sim.remaining.has(id);
+      g.visible = sim.remaining.has(id) || sim.bonusRemaining.has(id);
       g.children[2].rotation.y = anim * 1.45;
       g.children[2].position.y =
         0.66 + Math.sin(anim * 3 + g.position.x) * 0.12;
@@ -1381,6 +1452,16 @@ export class GameScene {
         : sim.broken.has(id)
           ? 0.03
           : 0.21;
+      const prop = this.trapProps.get(id);
+      if (prop) {
+        const danger = active(tile, sim.time);
+        prop.visible = danger;
+        if (danger && tile.kind === "boulder") {
+          const roll = (((sim.time + tile.phase) % 4) - 2.5) / 1.5;
+          prop.position.x = tile.x + (this.reduced ? 0 : (roll - 0.5) * 0.62);
+          prop.rotation.z = this.reduced ? 0 : -roll * 3.1;
+        }
+      }
       if (tile.kind === "gear") m.rotation.y = anim * 1.38;
       if (tile.kind === "vanish" || tile.kind === "bridge")
         m.position.y = active(tile, sim.time) ? -0.065 : 0.012;
@@ -1441,7 +1522,33 @@ export class GameScene {
         if (hero) g.eyes[1].scale.y = 0.035;
         g.glow.emissiveIntensity = 1.2;
       }
-      g.ring.visible = s.state === "Investigating" || active;
+      const scanning = s.state === "Investigating" || s.state === "Searching";
+      const cue =
+        playing && !this.cover && (s.cueUntil > sim.time || scanning || active);
+      g.vision.visible = cue;
+      g.search.visible = cue && (scanning || s.cueUntil > sim.time);
+      if (g.search.visible) place(g.search, s.echo.x, 0.086, s.echo.z);
+      if (cue) {
+        const vertices = g.vision.geometry.getAttribute("position");
+        let previousX = s.pos.x,
+          previousZ = s.pos.z;
+        for (let i = 0; i <= 12; i++) {
+          const direction = s.facing + visionHalfAngle * ((2 * i) / 12 - 1);
+          const length = sim.visionRay(s, direction);
+          const x = s.pos.x + Math.sin(direction) * length,
+            z = s.pos.z + Math.cos(direction) * length;
+          if (i > 0) {
+            const j = (i - 1) * 3;
+            vertices.setXYZ(j, s.pos.x, 0.07, s.pos.z);
+            vertices.setXYZ(j + 1, previousX, 0.07, previousZ);
+            vertices.setXYZ(j + 2, x, 0.07, z);
+          }
+          previousX = x;
+          previousZ = z;
+        }
+        vertices.needsUpdate = true;
+      }
+      g.ring.visible = scanning || active;
       g.ring.scale.setScalar(1.85 + Math.sin(anim * 3) * 0.18);
     });
     this.motes.rotation.y = anim * 0.013;

@@ -23,3 +23,11 @@ The redesign passed the 17-test simulation and integration suite, eight Chromium
 ## Adaptive touch controls
 
 The joystick scales from 104 to 180 CSS pixels and scales its drag response with the control size. Chromium verified joystick and action-button clearance across eight phone and tablet viewport sizes in portrait and landscape, including the right-side joystick layout. The Chromium and WebKit regression run passed 11 cases, and Vitest passed all 17 cases. [Browser test log](docs/visual-review/touch-controls.log)
+
+## Campaign routes and mobile settings
+
+- TypeScript, ESLint, Prettier and all 22 Vitest checks passed. The simulation completed all 100 campaign levels, traversed both fork routes in every level, and verified bonus crystal counts. The level validator passed 360 seeded challenge layouts.
+- Chromium passed all 10 browser cases, including the fixed and floating joystick, saved size and sensitivity, phone and tablet layouts, and the extracted release ZIPs. WebKit passed both applicable browser cases. Eight Chromium-specific cases were skipped in WebKit.
+- The standalone release rendered a chamber from each of the 10 worlds in Chromium. The development browser verified that a second failure on the same lava hazard offers a hint and that the player can choose to open it.
+
+Phone and tablet layouts were tested with emulation. [Browser test log](docs/campaign-upgrade-browser.log)

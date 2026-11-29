@@ -9,6 +9,7 @@ import {
 import { Platform } from "./platform";
 import {
   SaveStore,
+  joystickPreference,
   milestones,
   skins,
   unlocked,
@@ -19,6 +20,8 @@ import { GameScene } from "./scene";
 import { idle, score, Simulation, type Input } from "./simulation";
 import { icon, modeInfo, UI, type Screen, type View } from "./ui";
 import "./styles.css";
+
+import { RetryHints } from "./retry-hints";
 
 const params = new URLSearchParams(location.search);
 const channel =
@@ -54,6 +57,8 @@ let previewCanvas: HTMLCanvasElement | null = null;
 let previewAge = 0;
 let previewSkin = 0;
 let result: View["result"];
+let retryHint: string | undefined;
+const retries = new RetryHints();
 let lastRun = { points: 0, time: 0, distance: 0 };
 let totals = { ...lastRun };
 let rewardUsed = false;
@@ -92,6 +97,7 @@ const view = (): View => ({
   mission: selectedMission,
   previewSkin,
   result,
+  retryHint,
   total: lastRun,
   reward: platform.ads && !rewardUsed,
   ad,
@@ -101,9 +107,14 @@ function resetInput() {
   held.clear();
   runPointers.clear();
   pending.jump = pending.interact = pending.decoy = false;
-  joy?.el.style.removeProperty("--jx");
-  joy?.el.style.removeProperty("--jz");
-  joy = undefined;
+  releaseJoy();
+}
+function releaseJoy() {
+  if (joy) {
+    for (const key of ["--jx", "--jz", "--float-x", "--float-y"])
+      joy.el.style.removeProperty(key);
+    joy = undefined;
+  }
   move = { x: 0, z: 0 };
 }
 function drawUI() {
@@ -167,6 +178,7 @@ function load(level: Level, resetRun = true) {
   if (resetRun) totals = { points: 0, time: 0, distance: 0 };
   sim = new Simulation(level);
   result = undefined;
+  retryHint = undefined;
   rewardUsed = false;
   if (scene.level === level) scene.resetVisuals();
   else
@@ -207,6 +219,7 @@ function finish() {
     distance: totals.distance + sim.distance,
   };
   const won = sim.outcome === "win";
+  retryHint = retries.record(l, sim.failureCause);
   if (won) {
     if (l.mode === "story") {
       result.coins = saves.story(l.n, result.stars, result.coins);
@@ -443,6 +456,10 @@ ui.root.addEventListener("change", (e) => {
   saves.change((s) => {
     if (k === "quality") s.settings.quality = el.value as Settings["quality"];
     else if (k === "music" || k === "effects") s.settings[k] = Number(el.value);
+    else if (k === "stickSize")
+      s.settings[k] = joystickPreference(Number(el.value), 80, 120);
+    else if (k === "stickSensitivity")
+      s.settings[k] = joystickPreference(Number(el.value), 60, 150);
     else s.settings[k] = el.checked;
   });
   settings();
@@ -530,7 +547,11 @@ function setJoy(e: PointerEvent) {
   const deadZone = joy.radius * 0.1;
   const strength = Math.min(
     1,
-    Math.max(0, (distance - deadZone) / (joy.radius * 0.48)),
+    Math.max(
+      0,
+      ((distance - deadZone) / (joy.radius * 0.48)) *
+        (saves.value.settings.stickSensitivity / 100),
+    ),
   );
   const scale = distance ? strength / distance : 0;
   move = { x: dx * scale, z: dz * scale };
@@ -541,19 +562,40 @@ function setJoy(e: PointerEvent) {
 ui.root.addEventListener("pointerdown", (e) => {
   if (screen !== "play") return;
   const target = e.target as HTMLElement;
-  const joystick = target.closest<HTMLElement>(".joystick");
+  const zone = target.closest<HTMLElement>(".stick-zone");
+  const floating = Boolean(
+    zone && e.pointerType === "touch" && saves.value.settings.floatingStick,
+  );
+  const joystick = floating
+    ? zone!.querySelector<HTMLElement>(".joystick")
+    : target.closest<HTMLElement>(".joystick");
   const control = target.closest<HTMLButtonElement>("[data-control]");
   if (joystick && !joy) {
     e.preventDefault();
     const b = joystick.getBoundingClientRect();
+    const bounds = ui.root.getBoundingClientRect();
+    const cx = b.x + b.width / 2,
+      cy = b.y + b.height / 2;
+    const x = Math.max(
+      bounds.left + b.width / 2,
+      Math.min(bounds.right - b.width / 2, e.clientX),
+    );
+    const y = Math.max(
+      bounds.top + b.height / 2,
+      Math.min(bounds.bottom - b.height / 2, e.clientY),
+    );
+    if (floating) {
+      joystick.style.setProperty("--float-x", x - cx + "px");
+      joystick.style.setProperty("--float-y", y - cy + "px");
+    }
     joy = {
       id: e.pointerId,
-      x: b.x + b.width / 2,
-      y: b.y + b.height / 2,
+      x: floating ? e.clientX : cx,
+      y: floating ? e.clientY : cy,
       radius: Math.min(b.width, b.height) / 2,
       el: joystick,
     };
-    joystick.setPointerCapture(e.pointerId);
+    (zone ?? joystick).setPointerCapture(e.pointerId);
     setJoy(e);
   }
   if (control) {
@@ -570,12 +612,7 @@ for (const event of ["pointerup", "pointercancel", "lostpointercapture"])
   ui.root.addEventListener(event, (e) => {
     const id = (e as PointerEvent).pointerId;
     runPointers.delete(id);
-    if (joy?.id === id) {
-      joy.el.style.removeProperty("--jx");
-      joy.el.style.removeProperty("--jz");
-      joy = undefined;
-      move = { x: 0, z: 0 };
-    }
+    if (joy?.id === id) releaseJoy();
   });
 function controls(): Input {
   return {

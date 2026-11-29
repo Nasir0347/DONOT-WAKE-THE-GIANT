@@ -1,0 +1,8 @@
+node_modules/
+.npm-cache/
+dist/
+release/
+test-results/
+playwright-report/
+.pw-browsers/
+test-results-route/

@@ -1,0 +1,33 @@
+BUILD.md 1099ms
+CRAZYGAMES_SUBMISSION.md 391ms
+docs/render-desktop.json 640ms (unchanged)
+docs/render-portrait.json 9ms (unchanged)
+eslint.config.js 402ms
+GAME_DESIGN.md 19ms
+index.html 1166ms
+KNOWN_ISSUES.md 328ms
+LICENSES.md 37ms
+package.json 5ms (unchanged)
+playwright.config.ts 2012ms
+PRIVACY.md 33ms
+README.md 195ms
+RELEASE_CHECKLIST.md 8ms
+scripts/capture.mjs 1671ms
+scripts/release.mjs 215ms
+scripts/serve.mjs 87ms
+src/audio.ts 1367ms
+src/levels.ts 1610ms
+src/main.ts 2837ms
+src/platform.ts 484ms
+src/save.ts 2798ms
+src/scene.ts 27315ms
+src/simulation.ts 2759ms
+src/styles.css 4601ms
+src/ui.ts 2475ms
+tests/browser/game.spec.ts 1133ms
+tests/browser/packages.spec.ts 17ms
+tests/game.test.ts 336ms
+tests/levels.test.ts 200ms
+tsconfig.json 2ms
+vite.config.ts 3ms
+vitest.config.ts 2ms

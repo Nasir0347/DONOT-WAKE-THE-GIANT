@@ -1,0 +1,20 @@
+
+> dont-wake-the-giant@1.0.0 test:e2e
+> playwright test --project Firefox --grep engine support --reporter=list
+
+
+Running 1 test using 1 worker
+
+(node:5684) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:5684) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  x  1 [Firefox] › tests\browser\game.spec.ts:18:1 › renders nested production assets and reports engine support (1.3s)
+
+
+  1) [Firefox] › tests\browser\game.spec.ts:18:1 › renders nested production assets and reports engine support 
+
+    TypeError: browserContext.newPage: Cannot read properties of undefined (reading '_page')
+
+  1 failed
+    [Firefox] › tests\browser\game.spec.ts:18:1 › renders nested production assets and reports engine support 

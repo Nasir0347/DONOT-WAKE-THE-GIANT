@@ -1,0 +1,276 @@
+import type { Quality } from "./scene";
+import { themes, type Level } from "./levels";
+export const saveKey = "dwg-save";
+export const skins = [
+  { name: "Glim", color: 0x62f2c9, cost: 0 },
+  { name: "Original Gold", color: 0xffaf50, cost: 70 },
+  { name: "Emerald", color: 0x3ded93, cost: 90 },
+  { name: "Sapphire", color: 0x4c8aff, cost: 110 },
+  { name: "Ruby", color: 0xff466e, cost: 130 },
+  { name: "Amethyst", color: 0xbc78ff, cost: 150 },
+  { name: "Frost", color: 0x9decff, cost: 170 },
+  { name: "Lava Core", color: 0xff652f, cost: 190 },
+  { name: "Obsidian", color: 0x4b4b77, cost: 210 },
+  { name: "Rainbow", color: 0xff8ad4, cost: 230 },
+  { name: "Galaxy", color: 0x8877fc, cost: 250 },
+  { name: "Neon Cyan", color: 0x33f5ff, cost: 270 },
+  { name: "Neon Magenta", color: 0xff4be1, cost: 290 },
+  { name: "Ancient Rune", color: 0xe3a875, cost: 310 },
+  { name: "Crystal", color: 0xc8a8fc, cost: 330 },
+  { name: "Clockwork", color: 0xca7d47, cost: 350 },
+  { name: "Shadow", color: 0x67678e, cost: 370 },
+  { name: "Sunlight", color: 0xffe169, cost: 390 },
+  { name: "Moonlight", color: 0xb9cbff, cost: 410 },
+  { name: "Toxic Green", color: 0xa1fa40, cost: 430 },
+  { name: "Legendary Crown", color: 0xffedae, cost: 480 },
+];
+const worldMilestones = [
+  "Temple Heart",
+  "Cavern Explorer",
+  "Frost Survivor",
+  "Lava Escape",
+  "Clockwork Clear",
+  "Shadow Walker",
+  "Sky Voyager",
+  "Jungle Runner",
+  "Echo Master",
+  "Ancient King Defeated",
+];
+export const medalDetails: [string, string][] = [
+  ["Perfect Sneak", "Escape with peak noise under 25%."],
+  ["Close Call", "Hide from or narrowly escape a guardian."],
+  ["Silent Collector", "Collect the last crystal below 25% peak noise."],
+  ["Giant Escape", "Reach the portal during a pursuit."],
+  ["Echo Trick", "Draw a guardian’s attention with an echo stone."],
+  ["Legendary Run", "Earn at least three awards in one chamber."],
+  ["First Escape", "Clear the first story chamber."],
+  ["Five Chambers", "Clear five story chambers."],
+  ...worldMilestones.map((name, i): [string, string] => [
+    name,
+    `Clear the final chamber of ${themes[i][0]}.`,
+  ]),
+  ["Triple Star", "Earn three stars in one story chamber."],
+  ["Treasure Hunter", "Earn 30 story stars."],
+  ["Silent Master", "Earn 100 story stars."],
+  ["Flawless Campaign", "Earn all 300 story stars."],
+  ["Endless Explorer", "Clear five chambers in the same Endless run."],
+  ["Daily Escape", "Complete a Daily Chamber."],
+  ["Rush Veteran", "Reach Giant Rush checkpoint five."],
+];
+export const medals = medalDetails.map(([name]) => name);
+export function milestones(save: Save, level: Level, stars: number) {
+  const earned: string[] = [];
+  if (level.mode === "story") {
+    const count = Object.keys(save.stars).length;
+    const total = Object.values(save.stars).reduce((a, b) => a + b, 0);
+    if (count >= 1) earned.push("First Escape");
+    if (count >= 5) earned.push("Five Chambers");
+    for (let i = 0; i < worldMilestones.length; i++)
+      if (save.stars[(i + 1) * 10]) earned.push(worldMilestones[i]);
+    if (stars === 3) earned.push("Triple Star");
+    if (total >= 30) earned.push("Treasure Hunter");
+    if (total >= 100) earned.push("Silent Master");
+    if (total === 300) earned.push("Flawless Campaign");
+  }
+  if (level.mode === "endless" && level.n >= 5) earned.push("Endless Explorer");
+  if (level.mode === "daily") earned.push("Daily Escape");
+  if (level.mode === "rush" && save.rush >= 5) earned.push("Rush Veteran");
+  return earned.filter((name) => !save.medals.includes(name));
+}
+export type Settings = {
+  mute: boolean;
+  music: number;
+  effects: number;
+  quality: Quality;
+  reduced: boolean;
+  shake: boolean;
+  left: boolean;
+};
+type RecordScore = { points: number; time: number; distance: number };
+export type Save = {
+  version: 1;
+  updated: number;
+  intro: boolean;
+  coins: number;
+  stars: Record<number, number>;
+  paid: Record<number, number>;
+  owned: number[];
+  skin: number;
+  medals: string[];
+  settings: Settings;
+  daily: Record<string, number>;
+  endless: RecordScore;
+  rush: number;
+};
+const number = (x: unknown, max = 1e8) =>
+  typeof x === "number" && Number.isFinite(x)
+    ? Math.max(0, Math.min(max, Math.floor(x)))
+    : 0;
+const obj = (x: unknown): Record<string, unknown> =>
+  x !== null && typeof x === "object" && !Array.isArray(x)
+    ? (x as Record<string, unknown>)
+    : {};
+const defaultSettings: Settings = {
+  mute: false,
+  music: 45,
+  effects: 75,
+  quality: "auto",
+  reduced: false,
+  shake: true,
+  left: false,
+};
+export function newSave(): Save {
+  return {
+    version: 1,
+    updated: 0,
+    intro: false,
+    coins: 0,
+    stars: {},
+    paid: {},
+    owned: [0],
+    skin: 0,
+    medals: [],
+    settings: { ...defaultSettings },
+    daily: {},
+    endless: { points: 0, time: 0, distance: 0 },
+    rush: 1,
+  };
+}
+export function parseSave(raw: string | null): Save {
+  const fresh = newSave();
+  if (!raw) return fresh;
+  let d;
+  try {
+    d = obj(JSON.parse(raw));
+  } catch {
+    return fresh;
+  }
+  if (d.version === 0) d = { ...d, version: 1, coins: d.coins ?? d.currency };
+  if (d.version !== 1) return fresh;
+  const s = obj(d.settings),
+    e = obj(d.endless);
+  const owned = Array.isArray(d.owned)
+    ? d.owned.filter(
+        (i): i is number => Number.isInteger(i) && i >= 1 && i < skins.length,
+      )
+    : [];
+  fresh.owned = [0, ...new Set(owned)];
+  fresh.skin =
+    typeof d.skin === "number" && fresh.owned.includes(d.skin) ? d.skin : 0;
+  fresh.version = 1;
+  fresh.updated = number(d.updated, Number.MAX_SAFE_INTEGER);
+  fresh.coins = number(d.coins);
+  fresh.intro = d.intro === true;
+  for (let i = 1; i <= 100; i++) {
+    const stars = number(obj(d.stars)[i], 3);
+    if (stars) {
+      fresh.stars[i] = stars;
+      fresh.paid[i] = number(obj(d.paid)[i], 200);
+    }
+  }
+  for (const [day, points] of Object.entries(obj(d.daily))
+    .filter(([day]) => /^\d{8}$/.test(day))
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .slice(0, 180))
+    fresh.daily[day] = number(points);
+  fresh.medals = Array.isArray(d.medals)
+    ? medals.filter((m) => (d.medals as unknown[]).includes(m))
+    : [];
+  fresh.endless = {
+    points: number(e.points),
+    time: number(e.time),
+    distance: number(e.distance),
+  };
+  fresh.rush = Math.max(1, number(d.rush, 9999));
+  fresh.settings = {
+    mute: s.mute === true,
+    music:
+      typeof s.music === "number"
+        ? number(s.music, 100)
+        : defaultSettings.music,
+    effects:
+      typeof s.effects === "number"
+        ? number(s.effects, 100)
+        : defaultSettings.effects,
+    quality:
+      s.quality === "low" || s.quality === "medium" || s.quality === "high"
+        ? s.quality
+        : "auto",
+    reduced: s.reduced === true,
+    shake: s.shake !== false,
+    left: s.left === true,
+  };
+  return fresh;
+}
+export type StoragePort = {
+  getItem: (key: string) => string | null;
+  setItem: (key: string, value: string) => void;
+};
+export class SaveStore {
+  value: Save;
+  cloud?: StoragePort;
+  constructor(private local?: StoragePort) {
+    try {
+      this.value = parseSave(local?.getItem(saveKey) ?? null);
+    } catch {
+      this.value = newSave();
+    }
+  }
+  connect(cloud?: StoragePort) {
+    if (!cloud) return;
+    try {
+      const remote = parseSave(cloud.getItem(saveKey));
+      if (remote.updated > this.value.updated) this.value = remote;
+      this.cloud = cloud;
+      if (this.value.updated) this.flush();
+    } catch {
+      this.cloud = undefined;
+    }
+  }
+  flush() {
+    const raw = JSON.stringify(this.value);
+    try {
+      this.local?.setItem(saveKey, raw);
+    } catch {
+      /* restricted local storage */
+    }
+    try {
+      this.cloud?.setItem(saveKey, raw);
+    } catch {
+      /* local copy remains available */
+    }
+  }
+  change(fn: (save: Save) => void) {
+    fn(this.value);
+    this.value.updated = Math.max(Date.now(), this.value.updated + 1);
+    this.flush();
+  }
+  purchase(index: number) {
+    const skin = skins[index];
+    if (!skin) return false;
+    if (!this.value.owned.includes(index) && this.value.coins < skin.cost)
+      return false;
+    this.change((s) => {
+      if (!s.owned.includes(index)) {
+        s.coins -= skin.cost;
+        s.owned.push(index);
+      }
+      s.skin = index;
+    });
+    return true;
+  }
+  story(n: number, stars: number, currency: number) {
+    const gained = Math.max(0, currency - (this.value.paid[n] ?? 0));
+    this.change((s) => {
+      s.stars[n] = Math.max(stars, s.stars[n] ?? 0);
+      s.paid[n] = Math.max(currency, s.paid[n] ?? 0);
+      s.coins += gained;
+    });
+    return gained;
+  }
+}
+export function unlocked(save: Save) {
+  let n = 1;
+  while (n < 100 && save.stars[n]) n++;
+  return n;
+}

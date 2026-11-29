@@ -1,0 +1,19 @@
+
+> dont-wake-the-giant@1.0.0 test:e2e
+> playwright test --project Chromium --reporter=list
+
+
+Running 6 tests using 1 worker
+
+(node:16104) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:16104) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 1 [Chromium] › tests\browser\game.spec.ts:18:1 › renders nested production assets and reports engine support (5.7s)
+  ok 2 [Chromium] › tests\browser\game.spec.ts:42:1 › keyboard movement, collection, pause, restart and bounded render resources (9.0s)
+  ok 3 [Chromium] › tests\browser\game.spec.ts:83:1 › supports all requested viewports and responsive iframe sizing (18.8s)
+  ok 4 [Chromium] › tests\browser\game.spec.ts:109:1 › touch joystick moves Glim and cancel releases the input (8.3s)
+  ok 5 [Chromium] › tests\browser\game.spec.ts:158:1 › restores progression and settings, and enters all four modes (37.3s)
+  ok 6 [Chromium] › tests\browser\packages.spec.ts:2:1 › extracted ZIPs load and handle SDK availability (14.4s)
+
+  6 passed (1.8m)

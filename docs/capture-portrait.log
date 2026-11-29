@@ -1,0 +1,4 @@
+
+> dont-wake-the-giant@1.0.0 capture
+> node scripts/capture.mjs --portrait-video
+

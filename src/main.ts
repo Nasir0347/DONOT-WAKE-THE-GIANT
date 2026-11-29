@@ -1,0 +1,613 @@
+import { Audio } from "./audio";
+import {
+  campaign,
+  createLevel,
+  dailySeed,
+  type Level,
+  type Mode,
+} from "./levels";
+import { Platform } from "./platform";
+import {
+  SaveStore,
+  milestones,
+  skins,
+  unlocked,
+  type Settings,
+  type StoragePort,
+} from "./save";
+import { GameScene } from "./scene";
+import { idle, score, Simulation, type Input } from "./simulation";
+import { icon, modeInfo, UI, type Screen, type View } from "./ui";
+import "./styles.css";
+
+const params = new URLSearchParams(location.search);
+const channel =
+  import.meta.env.MODE === "full"
+    ? "full"
+    : import.meta.env.MODE === "basic"
+      ? "basic"
+      : "standalone";
+const platform = new Platform(channel);
+const ui = new UI(document.querySelector<HTMLElement>("#interface")!);
+const mount = document.querySelector<HTMLElement>("#scene")!;
+let local: StoragePort | undefined;
+try {
+  local = window.localStorage;
+} catch {
+  /* storage disabled */
+}
+const saves = new SaveStore(local);
+const audio = new Audio(saves.value.settings);
+const diagnostics = channel === "standalone" && params.has("metrics");
+const cover = channel === "standalone" && params.has("cover");
+const coverVariant = cover
+  ? Math.min(3, Math.max(0, Number(params.get("cover")) || 0))
+  : 0;
+let sim = new Simulation(campaign[0]);
+let scene: GameScene;
+let screen: Screen = "play";
+let back: Screen = "home";
+let selectedWorld = 0;
+let previewSkin = 0;
+let result: View["result"];
+let lastRun = { points: 0, time: 0, distance: 0 };
+let totals = { ...lastRun };
+let rewardUsed = false;
+let ad = false;
+let focusLost = document.hidden;
+let running = false;
+let touch = matchMedia("(pointer: coarse)").matches;
+let raf = 0;
+let last = 0;
+let accumulator = 0;
+let hudTime = 0;
+let firstPaint = 0;
+let longTasks = 0;
+const held = new Set<string>();
+const pending = { jump: false, interact: false, decoy: false };
+const runPointers = new Set<number>();
+let joy: { id: number; x: number; y: number; el: HTMLElement } | undefined;
+let move = { x: 0, z: 0 };
+const step = 1 / 60;
+let resumeTo: Level | undefined;
+let lastInterruption = -Infinity;
+let qualityApplied: Settings["quality"] | undefined;
+const view = (): View => ({
+  sim,
+  save: saves.value,
+  screen,
+  world: selectedWorld,
+  previewSkin,
+  result,
+  total: lastRun,
+  reward: platform.ads && !rewardUsed,
+  ad,
+  touch,
+});
+function resetInput() {
+  held.clear();
+  runPointers.clear();
+  pending.jump = pending.interact = pending.decoy = false;
+  joy?.el.style.removeProperty("--jx");
+  joy?.el.style.removeProperty("--jz");
+  joy = undefined;
+  move = { x: 0, z: 0 };
+}
+function drawUI() {
+  ui.render(view(), coverVariant);
+}
+function show(next: Screen) {
+  if (next === "shop") previewSkin = saves.value.skin;
+  screen = next;
+  resetInput();
+  platform.play(next === "play");
+  drawUI();
+}
+function settings() {
+  audio.settings = saves.value.settings;
+  audio.apply();
+  scene.reduced = saves.value.settings.reduced;
+  scene.allowShake = saves.value.settings.shake;
+  if (qualityApplied !== saves.value.settings.quality) {
+    qualityApplied = saves.value.settings.quality;
+    scene.setQuality(qualityApplied);
+  }
+}
+function load(level: Level, resetRun = true) {
+  if (resetRun) totals = { points: 0, time: 0, distance: 0 };
+  sim = new Simulation(level);
+  result = undefined;
+  rewardUsed = false;
+  if (scene.level === level) scene.resetVisuals();
+  else
+    scene.load(
+      level,
+      saves.value.settings.quality,
+      skins[saves.value.skin].color,
+    );
+  settings();
+  accumulator = 0;
+  hudTime = 0;
+  scene.paint(sim, 1, false);
+  show(cover ? "cover" : "play");
+}
+function unlockAudio() {
+  audio.unlock();
+}
+function chooseMode(mode: Mode) {
+  if (unlocked(saves.value) < modeInfo[mode].unlock) return;
+  if (mode === "story") {
+    load(campaign[unlocked(saves.value) - 1]);
+    return;
+  }
+  if (mode === "daily") {
+    show("daily");
+    return;
+  }
+  const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+  load(createLevel(mode === "rush" ? saves.value.rush : 1, mode, seed));
+}
+function finish() {
+  if (screen !== "play" || !sim.outcome) return;
+  result = score(sim);
+  const l = sim.level;
+  lastRun = {
+    points: totals.points + result.points,
+    time: totals.time + sim.time,
+    distance: totals.distance + sim.distance,
+  };
+  const won = sim.outcome === "win";
+  if (won) {
+    if (l.mode === "story") {
+      result.coins = saves.story(l.n, result.stars, result.coins);
+      platform.progress(Object.keys(saves.value.stars).length);
+      if ((l.n === 10 || l.n === 100) && result.coins > 0) platform.happy();
+    }
+    if (l.mode === "daily") {
+      if (saves.value.daily[l.seed]) result.coins = 0;
+      saves.change((s) => {
+        s.coins += result!.coins;
+        s.daily[l.seed] = Math.max(result!.points, s.daily[l.seed] ?? 0);
+      });
+    }
+    if (l.mode === "rush") {
+      if (l.n >= saves.value.rush)
+        saves.change((s) => {
+          s.coins += result!.coins;
+          s.rush = l.n + 1;
+        });
+      else result.coins = 0;
+    }
+    if (l.mode === "endless")
+      saves.change((s) => {
+        s.coins += result!.coins;
+      });
+  }
+  const best =
+    l.mode === "endless" && lastRun.points > saves.value.endless.points;
+  if (won)
+    for (const achievement of milestones(saves.value, l, result.stars))
+      sim.award(achievement);
+  if (best || sim.awards.size)
+    saves.change((s) => {
+      s.medals = [...new Set([...s.medals, ...sim.awards])];
+      if (best)
+        s.endless = {
+          points: lastRun.points,
+          time: Math.floor(lastRun.time),
+          distance: Math.floor(lastRun.distance),
+        };
+    });
+  if (best && l.n > 3 && !won) platform.happy();
+  if (won && l.mode === "story" && l.n === 1)
+    saves.change((s) => {
+      s.intro = true;
+    });
+  if (result.coins > 0) audio.coins();
+  show(won ? (l.mode === "story" && l.n === 100 ? "final" : "win") : "fail");
+}
+async function advertise(kind: "midgame" | "rewarded") {
+  if (ad || !platform.ads) return false;
+  ad = true;
+  drawUI();
+  const ok = await platform.request(kind, (mute) => {
+    audio.adMute = mute;
+    audio.apply();
+  });
+  ad = false;
+  if (!platform.ads) drawUI();
+  return ok;
+}
+async function action(value: string) {
+  if (value === "reload") {
+    location.reload();
+    return;
+  }
+  if (!running || ad) return;
+  if (value === "mute") {
+    const newMute = !saves.value.settings.mute;
+    saves.change((s) => {
+      s.settings.mute = newMute;
+    });
+    audio.apply();
+    const button = ui.root.querySelector('[data-action="mute"]');
+    if (button) {
+      button.innerHTML = icon(newMute ? "mute" : "sound");
+      button.setAttribute("aria-pressed", String(newMute));
+    }
+    return;
+  }
+  if (value === "pause" && screen === "play") {
+    show("pause");
+    return;
+  }
+  if (value === "continue") {
+    load(resumeTo ?? campaign[unlocked(saves.value) - 1]);
+    resumeTo = undefined;
+    return;
+  }
+  if (value === "resume") {
+    show("play");
+    return;
+  }
+  if (value === "restart") {
+    const l = sim.level;
+    load(l, l.mode !== "endless" || screen === "fail");
+    if (l.mode === "endless" && l.n > 1 && totals.points === 0)
+      load(createLevel(1, "endless", l.seed));
+    return;
+  }
+  if (value === "settings") {
+    back = screen;
+    show("settings");
+    return;
+  }
+  if (value === "return") {
+    show(back);
+    return;
+  }
+  if (value === "home") {
+    if (screen === "pause") resumeTo = sim.level;
+    show("home");
+    return;
+  }
+  if (
+    value === "worlds" ||
+    value === "modes" ||
+    value === "shop" ||
+    value === "achievements" ||
+    value === "credits"
+  ) {
+    show(value);
+    return;
+  }
+  if (value === "daily-play") {
+    chooseDaily();
+    return;
+  }
+  if (value === "reward" && !rewardUsed && platform.ads) {
+    if (await advertise("rewarded")) {
+      rewardUsed = true;
+      saves.change((s) => {
+        s.coins += 15;
+      });
+      if (result) result.coins += 15;
+    }
+    drawUI();
+    return;
+  }
+  if (value === "next" && sim.outcome === "win") {
+    const l = sim.level;
+    if (
+      l.mode === "story" &&
+      l.n >= 4 &&
+      l.n % 4 === 0 &&
+      sim.time >= 4 &&
+      performance.now() - lastInterruption > 180000 &&
+      platform.ads
+    ) {
+      lastInterruption = performance.now();
+      await advertise("midgame");
+    }
+    if (l.mode === "story" && l.n < 100) load(campaign[l.n]);
+    else if (l.mode === "endless" || l.mode === "rush") {
+      totals = lastRun;
+      load(createLevel(l.n + 1, l.mode, l.seed), l.mode !== "endless");
+    }
+    return;
+  }
+  const [prefix, id] = value.split(":");
+  const n = Number(id);
+  if (prefix === "world" && themesWorldValid(n)) {
+    selectedWorld = n;
+    show("levels");
+  }
+  if (prefix === "level" && campaign[n - 1] && n <= unlocked(saves.value))
+    load(campaign[n - 1]);
+  if (prefix === "mode" && Object.hasOwn(modeInfo, id)) chooseMode(id as Mode);
+  if (prefix === "preview" && skins[n] && screen === "shop") {
+    previewSkin = n;
+    const preview = ui.root.querySelector<HTMLElement>(".skin-preview")!;
+    preview.style.setProperty(
+      "--world",
+      "#" + skins[n].color.toString(16).padStart(6, "0"),
+    );
+    preview.querySelector("strong")!.textContent = skins[n].name;
+  }
+  if (prefix === "skin" && saves.purchase(n)) {
+    previewSkin = n;
+    scene.skin.color.setHex(skins[n].color);
+    scene.skin.emissive.setHex(skins[n].color);
+    drawUI();
+  }
+}
+function themesWorldValid(n: number) {
+  return (
+    Number.isInteger(n) &&
+    n >= 0 &&
+    n < 10 &&
+    unlocked(saves.value) >= n * 10 + 1
+  );
+}
+function chooseDaily() {
+  if (unlocked(saves.value) >= modeInfo.daily.unlock)
+    load(createLevel(1, "daily", dailySeed()));
+}
+ui.root.addEventListener("click", (e) => {
+  const button = (e.target as HTMLElement).closest<HTMLButtonElement>(
+    "[data-action]",
+  );
+  if (button && !button.disabled) {
+    unlockAudio();
+    audio.click();
+    void action(button.dataset.action!);
+  }
+});
+ui.root.addEventListener("change", (e) => {
+  const el = e.target as HTMLInputElement;
+  const k = el.dataset.setting as keyof Settings | undefined;
+  if (!k) return;
+  saves.change((s) => {
+    if (k === "quality") s.settings.quality = el.value as Settings["quality"];
+    else if (k === "music" || k === "effects") s.settings[k] = Number(el.value);
+    else s.settings[k] = el.checked;
+  });
+  settings();
+});
+const gameKeys = new Set([
+  "KeyW",
+  "KeyA",
+  "KeyS",
+  "KeyD",
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "ShiftLeft",
+  "ShiftRight",
+  "KeyC",
+  "Space",
+  "KeyE",
+  "KeyQ",
+  "Escape",
+  "KeyP",
+  "KeyR",
+]);
+window.addEventListener("keydown", (e) => {
+  if (!running || !gameKeys.has(e.code) || e.altKey || e.metaKey || e.ctrlKey)
+    return;
+  if (e.code === "Escape" || e.code === "KeyP") {
+    if (screen === "play" || screen === "pause") {
+      e.preventDefault();
+      if (!e.repeat) void action(screen === "play" ? "pause" : "resume");
+    }
+    return;
+  }
+  if (screen !== "play") return;
+  if (e.code === "Space" && (e.target as HTMLElement | null)?.closest("button"))
+    return;
+  e.preventDefault();
+  unlockAudio();
+  held.add(e.code);
+  if (e.repeat) return;
+  if (e.code === "KeyE") pending.interact = true;
+  if (e.code === "KeyQ") pending.decoy = true;
+  if (e.code === "Space") pending.jump = true;
+  if (e.code === "KeyR") void action("restart");
+});
+window.addEventListener("keyup", (e) => held.delete(e.code));
+function visibility() {
+  focusLost = document.hidden;
+  resetInput();
+  audio.background = focusLost;
+  audio.apply();
+  last = 0;
+  accumulator = 0;
+}
+document.addEventListener("visibilitychange", visibility);
+window.addEventListener("blur", () => {
+  resetInput();
+  audio.background = true;
+  audio.apply();
+});
+window.addEventListener("focus", () => {
+  audio.background = document.hidden;
+  audio.apply();
+});
+window.addEventListener("pointerdown", unlockAudio, { passive: true });
+function setJoy(e: PointerEvent) {
+  if (!joy || e.pointerId !== joy.id) return;
+  const dx = e.clientX - joy.x,
+    dz = e.clientY - joy.y,
+    d = Math.max(28, Math.hypot(dx, dz));
+  move = { x: dx / d, z: dz / d };
+  joy.el.style.setProperty("--jx", move.x * 23 + "px");
+  joy.el.style.setProperty("--jz", move.z * 23 + "px");
+}
+ui.root.addEventListener("pointerdown", (e) => {
+  if (screen !== "play") return;
+  const target = e.target as HTMLElement;
+  const joystick = target.closest<HTMLElement>(".joystick");
+  const control = target.closest<HTMLButtonElement>("[data-control]");
+  if (joystick && !joy) {
+    e.preventDefault();
+    const b = joystick.getBoundingClientRect();
+    joy = {
+      id: e.pointerId,
+      x: b.x + b.width / 2,
+      y: b.y + b.height / 2,
+      el: joystick,
+    };
+    joystick.setPointerCapture(e.pointerId);
+    setJoy(e);
+  }
+  if (control) {
+    e.preventDefault();
+    control.setPointerCapture(e.pointerId);
+    const key = control.dataset.control;
+    if (key === "sprint") runPointers.add(e.pointerId);
+    if (key === "jump" || key === "decoy" || key === "interact")
+      pending[key] = true;
+  }
+});
+ui.root.addEventListener("pointermove", setJoy);
+for (const event of ["pointerup", "pointercancel", "lostpointercapture"])
+  ui.root.addEventListener(event, (e) => {
+    const id = (e as PointerEvent).pointerId;
+    runPointers.delete(id);
+    if (joy?.id === id) {
+      joy.el.style.removeProperty("--jx");
+      joy.el.style.removeProperty("--jz");
+      joy = undefined;
+      move = { x: 0, z: 0 };
+    }
+  });
+function controls(): Input {
+  return {
+    ...idle,
+    ...pending,
+    x:
+      move.x +
+      Number(held.has("KeyD") || held.has("ArrowRight")) -
+      Number(held.has("KeyA") || held.has("ArrowLeft")),
+    z:
+      move.z +
+      Number(held.has("KeyS") || held.has("ArrowDown")) -
+      Number(held.has("KeyW") || held.has("ArrowUp")),
+    sprint:
+      held.has("ShiftLeft") || held.has("ShiftRight") || runPointers.size > 0,
+    sneak: held.has("KeyC"),
+  };
+}
+function frame(now: number) {
+  raf = requestAnimationFrame(frame);
+  if (focusLost) return;
+  const elapsed = last ? (now - last) / 1000 : 0;
+  last = now;
+  const dt = Math.min(0.045, elapsed);
+  const playing = screen === "play";
+  if (playing) {
+    accumulator += Math.min(0.25, elapsed);
+    while (accumulator >= step) {
+      sim.update(step, controls());
+      pending.interact = pending.decoy = pending.jump = false;
+      accumulator -= step;
+    }
+    for (const e of sim.events) {
+      scene.effect(e);
+      audio.event(e);
+      if (e.text) ui.toast(e.text);
+    }
+    sim.events.length = 0;
+    const threat = Math.max(
+      ...sim.guardians.map((g) =>
+        g.state === "Chasing"
+          ? 3
+          : g.state === "Awake" ||
+              g.state === "Searching" ||
+              g.state === "Partially awake"
+            ? 2
+            : g.state === "Sleeping" || g.state === "Returning to sleep"
+              ? 0
+              : 1,
+      ),
+    );
+    audio.update(threat, sim.level.world, sim.portal);
+    hudTime += elapsed;
+    if (hudTime > 0.065) {
+      hudTime = 0;
+      ui.tick(view());
+    }
+    if (sim.outcome) finish();
+  }
+  scene.paint(sim, dt, playing, elapsed);
+  if (!firstPaint) firstPaint = performance.now();
+}
+async function start() {
+  await platform.initialize((mute) => {
+    audio.platformMute = mute;
+    audio.apply();
+  });
+  platform.setLoading(true);
+  saves.connect(platform.sdk?.data);
+  const device = platform.sdk?.user?.systemInfo?.device?.type?.toLowerCase();
+  if (device === "mobile" || device === "tablet") touch = true;
+  try {
+    scene = new GameScene(mount);
+  } catch {
+    platform.setLoading(false);
+    screen = "error";
+    drawUI();
+    return;
+  }
+  scene.cover = cover;
+  scene.coverVariant = coverVariant;
+  if (diagnostics) {
+    if (PerformanceObserver.supportedEntryTypes.includes("longtask"))
+      new PerformanceObserver((list) => {
+        longTasks += list.getEntries().length;
+      }).observe({ entryTypes: ["longtask"] });
+    Object.assign(window, {
+      gameMetrics: () => ({
+        ...scene.stats(),
+        firstPaint,
+        longTasks,
+        x: sim.player.x,
+        z: sim.player.z,
+        n: sim.level.n,
+        screen,
+        elapsed: sim.time,
+        noise: sim.noise,
+      }),
+    });
+  }
+  const n = cover
+    ? Math.max(1, Math.min(100, Number(params.get("level")) || 1))
+    : unlocked(saves.value);
+  sim = new Simulation(campaign[n - 1]);
+  scene.load(
+    sim.level,
+    saves.value.settings.quality,
+    skins[saves.value.skin].color,
+  );
+  if (cover) {
+    sim.player.x = coverVariant === 1 ? -0.45 : 0.75;
+    sim.player.z = -0.42;
+    scene.reduced = true;
+  }
+  settings();
+  scene.paint(sim, 1, false);
+  firstPaint = performance.now();
+  platform.setLoading(false);
+  running = true;
+  show(cover ? "cover" : saves.value.intro ? "home" : "play");
+  platform.progress(Object.keys(saves.value.stars).length);
+  raf = requestAnimationFrame(frame);
+  scene.renderer.domElement.addEventListener("webglcontextlost", (e) => {
+    e.preventDefault();
+    cancelAnimationFrame(raf);
+    running = false;
+    show("error");
+  });
+}
+void start();

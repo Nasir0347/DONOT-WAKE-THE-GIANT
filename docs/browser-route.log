@@ -1,0 +1,14 @@
+
+> dont-wake-the-giant@1.0.0 test:e2e
+> playwright test --project Chromium --grep live portal --output test-results-route --reporter=list
+
+
+Running 1 test using 1 worker
+
+(node:4492) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:4492) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 1 [Chromium] › tests\browser\game.spec.ts:42:1 › clears First Light through the live portal and saves the award (21.9s)
+
+  1 passed (27.3s)

@@ -1,0 +1,10 @@
+node_modules
+.npm-cache
+dist
+release
+marketing
+test-results
+playwright-report
+package-lock.json
+.pw-browsers
+test-results-route

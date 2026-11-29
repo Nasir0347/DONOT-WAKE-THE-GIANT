@@ -1,0 +1,15 @@
+
+> dont-wake-the-giant@1.0.0 test:e2e
+> playwright test --project WebKit --grep engine support|bounded render --reporter=list
+
+
+Running 2 tests using 1 worker
+
+(node:13892) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:13892) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 1 [WebKit] › tests\browser\game.spec.ts:18:1 › renders nested production assets and reports engine support (4.1s)
+  ok 2 [WebKit] › tests\browser\game.spec.ts:76:1 › keyboard movement, collection, pause, restart and bounded render resources (4.3s)
+
+  2 passed (11.3s)

@@ -1,0 +1,16 @@
+
+> dont-wake-the-giant@1.0.0 capture
+> node scripts/capture.mjs --videos
+
+file:///C:/Users/Dell/Documents/ChatGPT/DON'T%20WAKE%20THE%20GIANT_%203D/scripts/capture.mjs:17
+ if(result.status!==0)throw new Error('ffmpeg failed: '+(result.error??result.status));
+                            ^
+
+Error: ffmpeg failed: 4294967295
+    at encode (file:///C:/Users/Dell/Documents/ChatGPT/DON'T%20WAKE%20THE%20GIANT_%203D/scripts/capture.mjs:17:29)
+    at clip (file:///C:/Users/Dell/Documents/ChatGPT/DON'T%20WAKE%20THE%20GIANT_%203D/scripts/capture.mjs:48:3)
+    at runNextTicks (node:internal/process/task_queues:64:5)
+    at process.processImmediate (node:internal/timers:472:9)
+    at async file:///C:/Users/Dell/Documents/ChatGPT/DON'T%20WAKE%20THE%20GIANT_%203D/scripts/capture.mjs:77:41
+
+Node.js v24.13.0

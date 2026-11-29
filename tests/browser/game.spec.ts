@@ -1,0 +1,284 @@
+import { expect, test, type Page } from "@playwright/test";
+const game = "#interface";
+type Metrics = {
+  x: number;
+  z: number;
+  elapsed: number;
+  screen: string;
+  noise: number;
+  geometries: number;
+  textures: number;
+  frames: number;
+  calls: number;
+  triangles: number;
+  fps: number;
+  p95: number;
+  firstPaint: number;
+  longTasks: number;
+};
+const metrics = (page: Page) =>
+  page.evaluate(() =>
+    (window as unknown as { gameMetrics: () => Metrics }).gameMetrics(),
+  );
+const errors = (page: Page) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("response", (r) => {
+    if (r.url().startsWith("http://127.0.0.1") && r.status() >= 400)
+      errors.push(r.status() + " " + r.url());
+  });
+  return errors;
+};
+async function playable(page: Page) {
+  await expect(page.locator(game)).toHaveAttribute(
+    "data-screen",
+    /play|error/,
+    { timeout: 25000 },
+  );
+  test.skip(
+    (await page.locator(game).getAttribute("data-screen")) === "error",
+    "This engine could not create a WebGL 2 context on the test host.",
+  );
+}
+test("renders nested production assets and reports engine support", async ({
+  page,
+}, info) => {
+  const log = errors(page);
+  await page.goto("/nested/game/?metrics");
+  await expect(page.locator(game)).toHaveAttribute(
+    "data-screen",
+    /play|error/,
+    { timeout: 25000 },
+  );
+  const screen = await page.locator(game).getAttribute("data-screen");
+  await info.attach("engine-result", {
+    body: JSON.stringify({ browser: info.project.name, screen }),
+    contentType: "application/json",
+  });
+  if (screen === "error")
+    await expect(
+      page.getByRole("heading", { name: "WebGL 2 required" }),
+    ).toBeVisible();
+  else {
+    await expect(page.locator("canvas")).toBeVisible();
+    await expect(page.getByRole("progressbar")).toBeVisible();
+  }
+  expect(log).toEqual([]);
+});
+test("clears First Light through the live portal and saves the award", async ({
+  page,
+}, info) => {
+  test.skip(
+    info.project.name !== "Chromium",
+    "Full opening route runs on Chromium.",
+  );
+  await page.goto("/nested/game/?metrics");
+  await playable(page);
+  const route = [
+    ["z", 0, "ArrowUp", -1],
+    ["x", -3, "ArrowLeft", -1],
+    ["z", -2, "ArrowUp", -1],
+    ["x", 4, "ArrowRight", 1],
+    ["z", -3, "ArrowUp", -1],
+  ] as const;
+  await page.keyboard.down("c");
+  try {
+    for (const [axis, coordinate, key, sign] of route) {
+      await page.keyboard.down(key);
+      try {
+        await expect
+          .poll(
+            async () => {
+              const now = await metrics(page);
+              return now.screen === "win" ? 1 : sign * (now[axis] - coordinate);
+            },
+            {
+              timeout: 22_000,
+              intervals: [35, 55, 75, 100],
+              message: `move ${key} toward ${axis}=${coordinate}`,
+            },
+          )
+          .toBeGreaterThan(-0.12);
+      } finally {
+        await page.keyboard.up(key);
+      }
+    }
+  } finally {
+    await page.keyboard.up("c");
+  }
+  await expect(
+    page.getByRole("heading", { name: "Chamber cleared" }),
+  ).toBeVisible();
+  await expect(page.locator(".award-list")).toContainText("First Escape");
+  await page.reload();
+  await expect(page.locator(game)).toHaveAttribute("data-screen", "home");
+});
+test("keyboard movement, collection, pause, restart and bounded render resources", async ({
+  page,
+}, info) => {
+  const log = errors(page);
+  await page.goto("/nested/game/?metrics");
+  await playable(page);
+  await expect(page.getByText("Move toward the first crystal")).toBeVisible();
+  await page.keyboard.down("ArrowUp");
+  await expect(page.locator("[data-value=count]")).toHaveText("1 / 3", {
+    timeout: 15000,
+  });
+  await page.keyboard.up("ArrowUp");
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("heading", { name: "Chamber paused" }),
+  ).toBeVisible();
+  const pause = await metrics(page);
+  await page.waitForTimeout(250);
+  expect((await metrics(page)).elapsed).toBe(pause.elapsed);
+  await page.getByRole("button", { name: "Resume", exact: true }).click();
+  await expect(page.locator(game)).toHaveAttribute("data-screen", "play");
+  const baseline = await metrics(page);
+  for (let n = 0; n < 5; n++) {
+    await page.keyboard.press("r");
+    await expect(page.locator("[data-value=count]")).toHaveText("0 / 3");
+  }
+  const after = await metrics(page);
+  expect(after.geometries).toBeLessThanOrEqual(baseline.geometries + 1);
+  expect(after.textures).toBeLessThanOrEqual(baseline.textures + 1);
+  await info.attach("render-metrics", {
+    body: JSON.stringify({ baseline, after }),
+    contentType: "application/json",
+  });
+  expect(log).toEqual([]);
+});
+test("supports all requested viewports and responsive iframe sizing", async ({
+  page,
+}, info) => {
+  test.skip(
+    info.project.name !== "Chromium",
+    "Responsive matrix runs on Chromium.",
+  );
+  const log = errors(page);
+  await page.goto("/iframe");
+  const frame = page.frameLocator("iframe");
+  await expect(frame.locator(game)).toHaveAttribute("data-screen", "play", {
+    timeout: 30000,
+  });
+  for (const [width, height] of [
+    [1920, 1080],
+    [1366, 768],
+    [907, 510],
+    [821, 462],
+    [390, 844],
+    [360, 800],
+    [844, 390],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(
+      frame.getByRole("button", { name: "Pause game" }),
+    ).toBeInViewport();
+    await expect(frame.getByRole("progressbar")).toBeInViewport();
+    const canvas = frame.locator("canvas");
+    await expect(canvas).toBeVisible();
+    await expect
+      .poll(async () => Math.round((await canvas.boundingBox())!.width))
+      .toBe(width);
+    expect(
+      await frame.locator("body").evaluate((el) => el.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+  }
+  expect(log).toEqual([]);
+});
+test("touch joystick moves Glim and cancel releases the input", async ({
+  browser,
+}, info) => {
+  test.skip(
+    info.project.name !== "Chromium",
+    "Touch emulation runs on Chromium.",
+  );
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  const page = await context.newPage();
+  await page.goto("/nested/game/?metrics");
+  await playable(page);
+  const joystick = page.locator(".joystick");
+  await expect(joystick).toBeVisible();
+  const bounds = (await joystick.boundingBox())!;
+  const client = await context.newCDPSession(page);
+  const x = Math.floor(bounds.x + bounds.width / 2),
+    y = Math.floor(bounds.y + bounds.height / 2);
+  await client.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x, y, id: 1 }],
+  });
+  await client.send("Input.dispatchTouchEvent", {
+    type: "touchMove",
+    touchPoints: [{ x, y: y - 28, id: 1 }],
+  });
+  await expect(page.locator("[data-value=count]")).toHaveText("1 / 3", {
+    timeout: 15000,
+  });
+  await client.send("Input.dispatchTouchEvent", {
+    type: "touchCancel",
+    touchPoints: [],
+  });
+  const before = await metrics(page);
+  await page.waitForTimeout(550);
+  expect(Math.abs((await metrics(page)).z - before.z)).toBeLessThan(0.65);
+  await context.close();
+});
+test("restores progression and settings, and enters all four modes", async ({
+  page,
+}, info) => {
+  test.skip(
+    info.project.name !== "Chromium",
+    "Progression navigation runs on Chromium.",
+  );
+  await page.addInitScript(() => {
+    if (!localStorage.getItem("dwg-save"))
+      localStorage.setItem(
+        "dwg-save",
+        JSON.stringify({
+          version: 1,
+          intro: true,
+          coins: 150,
+          stars: { 1: 3, 2: 3, 3: 3, 4: 3 },
+        }),
+      );
+  });
+  await page.goto("/nested/game/?metrics");
+  await expect(page.locator(game)).toHaveAttribute("data-screen", "home", {
+    timeout: 30000,
+  });
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.locator("[data-setting=mute]").check();
+  await page.locator("[data-setting=quality]").selectOption("low");
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Glim skins" }).click();
+  await page.getByRole("button", { name: "Preview Original Gold" }).click();
+  await expect(page.locator(".skin-preview")).toHaveText("Original Gold");
+  await page.getByRole("button", { name: "Buy Original Gold" }).click();
+  await expect(
+    page.getByRole("button", { name: "Original Gold Equipped" }),
+  ).toBeDisabled();
+  await page.reload();
+  await expect(page.locator(game)).toHaveAttribute("data-screen", "home");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page.locator("[data-setting=mute]")).toBeChecked();
+  await expect(page.locator("[data-setting=quality]")).toHaveValue("low");
+  await page.getByRole("button", { name: "Back" }).click();
+  for (const name of [
+    "Story Adventure",
+    "Endless Escape",
+    "Daily Chamber",
+    "Giant Rush",
+  ]) {
+    await page.getByRole("button", { name: "Game modes" }).click();
+    await page.getByRole("button", { name: new RegExp(name) }).click();
+    if (name === "Daily Chamber")
+      await page.getByRole("button", { name: "Enter chamber" }).click();
+    await expect(page.locator(game)).toHaveAttribute("data-screen", "play");
+    await page.getByRole("button", { name: "Pause game" }).click();
+    await page.getByRole("button", { name: "Main menu" }).click();
+  }
+});

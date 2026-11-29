@@ -1,0 +1,63 @@
+[WebServer] (node:18960) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 18 tests using 1 worker
+
+(node:16204) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:16204) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok  1 [Chromium] › tests\browser\game.spec.ts:18:1 › renders nested production assets and reports engine support (1.2m)
+  x   2 [Chromium] › tests\browser\game.spec.ts:42:1 › keyboard movement, collection, pause, restart and bounded render resources (2.5m)
+(node:9576) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:9576) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  x   3 [Chromium] › tests\browser\game.spec.ts:83:1 › supports all requested viewports and responsive iframe sizing (1.7m)
+(node:14900) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:14900) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok  4 [Chromium] › tests\browser\game.spec.ts:109:1 › touch joystick moves Glim and cancel releases the input (40.8s)
+  x   5 [Chromium] › tests\browser\game.spec.ts:158:1 › restores progression and settings, and enters all four modes (1.6m)
+(node:16856) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:16856) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok  6 [Chromium] › tests\browser\packages.spec.ts:2:1 › extracted ZIPs load and handle SDK availability (30.0s)
+(node:10420) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:10420) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  x   7 [Firefox] › tests\browser\game.spec.ts:18:1 › renders nested production assets and reports engine support (1.5s)
+(node:12220) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:12220) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  x   8 [Firefox] › tests\browser\game.spec.ts:42:1 › keyboard movement, collection, pause, restart and bounded render resources (1.0s)
+(node:12632) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:12632) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  x   9 [Firefox] › tests\browser\game.spec.ts:83:1 › supports all requested viewports and responsive iframe sizing (1.9s)
+(node:20024) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20024) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  -  10 [Firefox] › tests\browser\game.spec.ts:109:1 › touch joystick moves Glim and cancel releases the input
+  x  11 [Firefox] › tests\browser\game.spec.ts:158:1 › restores progression and settings, and enters all four modes (1.4s)
+(node:10940) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:10940) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  x  12 [Firefox] › tests\browser\packages.spec.ts:2:1 › extracted ZIPs load and handle SDK availability (1.0s)
+(node:13028) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:13028) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 13 [WebKit] › tests\browser\game.spec.ts:18:1 › renders nested production assets and reports engine support (9.1s)
+  ok 14 [WebKit] › tests\browser\game.spec.ts:42:1 › keyboard movement, collection, pause, restart and bounded render resources (32.4s)
+  -  15 [WebKit] › tests\browser\game.spec.ts:83:1 › supports all requested viewports and responsive iframe sizing
+  -  16 [WebKit] › tests\browser\game.spec.ts:109:1 › touch joystick moves Glim and cancel releases the input
+  -  17 [WebKit] › tests\browser\game.spec.ts:158:1 › restores progression and settings, and enters all four modes
+  -  18 [WebKit] › tests\browser\packages.spec.ts:2:1 › extracted ZIPs load and handle SDK availability

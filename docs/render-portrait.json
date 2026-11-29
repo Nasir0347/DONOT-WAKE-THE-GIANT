@@ -1,0 +1,21 @@
+{
+  "frames": 17,
+  "p50": 183.29999999999927,
+  "p95": 2211.8920000000003,
+  "fps": 3.0055556812781457,
+  "frame": 19,
+  "calls": 174,
+  "triangles": 65142,
+  "points": 220,
+  "lines": 0,
+  "geometries": 16,
+  "textures": 3,
+  "firstPaint": 2846.800000000745,
+  "longTasks": 2,
+  "x": 0,
+  "z": 4,
+  "n": 1,
+  "screen": "play",
+  "elapsed": 2.9999999999999942,
+  "noise": 0
+}

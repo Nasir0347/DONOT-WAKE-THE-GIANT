@@ -1,0 +1,34 @@
+{
+  "name": "dont-wake-the-giant",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "lint": "eslint src tests scripts && prettier --check .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "validate:levels": "vitest run tests/levels.test.ts",
+    "release": "node scripts/release.mjs",
+    "capture": "node scripts/capture.mjs"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@ffmpeg-installer/win32-x64": "4.1.0",
+    "@playwright/test": "1.57.0",
+    "@types/node": "24.10.1",
+    "@types/three": "0.187.0",
+    "eslint": "9.39.1",
+    "fflate": "0.8.2",
+    "prettier": "3.7.4",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.48.1",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
+  }
+}

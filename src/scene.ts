@@ -1,0 +1,1275 @@
+import * as T from "three";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { active, key, random, themes, type Level, type Point } from "./levels";
+import type { Event, Simulation } from "./simulation";
+export type Quality = "auto" | "low" | "medium" | "high";
+const sizes = (mesh: T.Object3D, x: number, y: number, z: number) => {
+  mesh.scale.set(x, y, z);
+  return mesh;
+};
+const place = <M extends T.Object3D>(
+  mesh: M,
+  x: number,
+  y: number,
+  z: number,
+) => {
+  mesh.position.set(x, y, z);
+  return mesh;
+};
+const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
+type Giant = {
+  root: T.Group;
+  head: T.Group;
+  torso: T.Group;
+  arms: T.Group[];
+  feet: T.Group[];
+  eyes: T.Mesh[];
+  glow: T.MeshStandardMaterial;
+  ring: T.Mesh;
+};
+export class GameScene {
+  renderer: T.WebGLRenderer;
+  scene = new T.Scene();
+  camera = new T.PerspectiveCamera(36, 1, 0.1, 100);
+  world = new T.Group();
+  level!: Level;
+  player = new T.Group();
+  orb = new T.Group();
+  portal = new T.Group();
+  gate!: T.Mesh;
+  gateMaterial!: T.MeshStandardMaterial;
+  skin!: T.MeshStandardMaterial;
+  materials = new Set<T.Material>();
+  geometry = new Map<string, T.BufferGeometry>();
+  textures: T.Texture[] = [];
+  treasure = new Map<string, T.Group>();
+  giants: Giant[] = [];
+  boxes: T.Mesh[] = [];
+  tileMeshes = new Map<string, T.Mesh>();
+  rings: T.Mesh[] = [];
+  bursts: T.Mesh[] = [];
+  sparks!: T.Points;
+  motes!: T.Points;
+  glowTexture!: T.CanvasTexture;
+  ringsAge = new Float32Array(18);
+  burstAge = new Float32Array(65);
+  burstVel = new Float32Array(65 * 3);
+  ringIndex = 0;
+  burstIndex = 0;
+  aspect = 1;
+  light!: T.DirectionalLight;
+  quality: Quality = "auto";
+  shake = 0;
+  focus = new T.Vector3();
+  viewTime = 0;
+  width = 1;
+  height = 1;
+  pixel = 1;
+  slow = 0;
+  samples: number[] = [];
+  frameCount = 0;
+  started = performance.now();
+  cover = false;
+  coverVariant = 0;
+  reduced = false;
+  allowShake = true;
+  software = false;
+  merged: T.BufferGeometry[] = [];
+  constructor(public mount: HTMLElement) {
+    this.renderer = new T.WebGLRenderer({
+      antialias: false,
+      alpha: false,
+      powerPreference: "high-performance",
+    });
+    const gl = this.renderer.getContext();
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    this.software = Boolean(
+      info &&
+      /swiftshader|llvmpipe|software/i.test(
+        String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)),
+      ),
+    );
+    this.renderer.outputColorSpace = T.SRGBColorSpace;
+    this.renderer.toneMapping = T.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.28;
+    this.renderer.shadowMap.type = T.PCFSoftShadowMap;
+    this.renderer.domElement.setAttribute(
+      "aria-label",
+      "3D chamber with Glim, treasure, and the guardian",
+    );
+    mount.append(this.renderer.domElement);
+    this.scene.add(this.world);
+    new ResizeObserver(() => this.resize()).observe(mount);
+    this.resize();
+  }
+  resize() {
+    this.width = Math.max(1, this.mount.clientWidth);
+    this.height = Math.max(1, this.mount.clientHeight);
+    this.aspect = this.width / this.height;
+    this.camera.aspect = this.aspect;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(this.width, this.height);
+  }
+  setQuality(quality: Quality) {
+    this.quality = quality;
+    this.pixel = Math.min(
+      devicePixelRatio,
+      quality === "high" ? 1.75 : quality === "low" ? 0.78 : 1,
+    );
+    if (this.software && !this.cover && quality === "auto") this.pixel = 0.67;
+    this.renderer.setPixelRatio(this.pixel);
+    this.renderer.shadowMap.enabled = quality === "high";
+  }
+  geo(name: string) {
+    let g = this.geometry.get(name);
+    if (g) return g;
+    switch (name) {
+      case "block":
+        g = new RoundedBoxGeometry(1, 1, 1, 1, 0.075);
+        break;
+      case "orb":
+        g = new T.SphereGeometry(0.5, 24, 16);
+        break;
+      case "rock":
+        g = new T.IcosahedronGeometry(0.57, 1);
+        break;
+      case "gem":
+        g = new T.CylinderGeometry(0.09, 0.4, 1, 6, 1);
+        break;
+      case "tip":
+        g = new T.ConeGeometry(0.39, 0.47, 6);
+        break;
+      case "cylinder":
+        g = new T.CylinderGeometry(0.5, 0.56, 1, 10);
+        break;
+      case "ring":
+        g = new T.TorusGeometry(0.5, 0.023, 8, 42);
+        break;
+      case "disc":
+        g = new T.CircleGeometry(0.5, 48);
+        break;
+      case "leaf":
+        g = new T.ConeGeometry(0.5, 1, 5);
+        break;
+      default:
+        g = new T.PlaneGeometry(1, 1);
+    }
+    this.geometry.set(name, g);
+    return g;
+  }
+  mat(
+    color: T.ColorRepresentation,
+    properties: T.MeshStandardMaterialParameters = {},
+  ) {
+    const material = new T.MeshStandardMaterial({
+      color,
+      roughness: 0.76,
+      ...properties,
+    });
+    this.materials.add(material);
+    return material;
+  }
+  mesh(
+    name: string,
+    mat: T.Material,
+    x: number,
+    y: number,
+    z: number,
+    sx = 1,
+    sy = 1,
+    sz = 1,
+    parent: T.Object3D = this.world,
+  ) {
+    const m = new T.Mesh(this.geo(name), mat);
+    place(sizes(m, sx, sy, sz), x, y, z);
+    m.castShadow = y > 0.2;
+    m.receiveShadow = true;
+    parent.add(m);
+    return m;
+  }
+  texture(draw: (ctx: CanvasRenderingContext2D) => void) {
+    const c = document.createElement("canvas");
+    c.width = c.height = 128;
+    draw(c.getContext("2d")!);
+    const tex = new T.CanvasTexture(c);
+    tex.colorSpace = T.SRGBColorSpace;
+    this.textures.push(tex);
+    return tex;
+  }
+  stoneTexture() {
+    return this.texture((ctx) => {
+      const rng = random(473);
+      ctx.fillStyle = "#d4d1c2";
+      ctx.fillRect(0, 0, 128, 128);
+      for (let i = 0; i < 3200; i++) {
+        const v = Math.floor(rng() * 80 + 80);
+        ctx.fillStyle = "rgba(" + v + "," + v + "," + v + ",.15)";
+        ctx.fillRect(rng() * 128, rng() * 128, rng() * 4 + 1, 1);
+      }
+      for (let i = 0; i < 14; i++) {
+        let x = rng() * 128,
+          y = rng() * 128;
+        ctx.strokeStyle = i % 3 ? "#999d8d66" : "#414e4b90";
+        ctx.lineWidth = i % 3 ? 1 : 2;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        for (let j = 0; j < 5; j++) {
+          x += rng() * 19 - 6;
+          y += rng() * 16 - 6;
+          ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+      const grad = ctx.createRadialGradient(68, 60, 25, 64, 64, 89);
+      grad.addColorStop(0, "#fff0");
+      grad.addColorStop(1, "#0b171780");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 128, 128);
+    });
+  }
+  makeGlow() {
+    return this.texture((ctx) => {
+      const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+      g.addColorStop(0, "#fff");
+      g.addColorStop(0.17, "#ffffffdc");
+      g.addColorStop(0.43, "#ffffff53");
+      g.addColorStop(1, "#fff0");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 128, 128);
+    });
+  }
+  glow(
+    parent: T.Object3D,
+    color: number,
+    x: number,
+    y: number,
+    z: number,
+    size: number,
+    opacity = 0.65,
+  ) {
+    const material = new T.SpriteMaterial({
+      map: this.glowTexture,
+      color,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+    });
+    this.materials.add(material);
+    const sprite = new T.Sprite(material);
+    parent.add(sprite);
+    return place(sizes(sprite, size, size, 1), x, y, z);
+  }
+  shadow(parent: T.Object3D, x: number, z: number, sx: number, sz: number) {
+    const mat = new T.MeshBasicMaterial({
+      map: this.glowTexture,
+      color: 0x010607,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+    });
+    this.materials.add(mat);
+    const mesh = this.mesh("plane", mat, x, 0.019, z, sx, sz, 1, parent);
+    mesh.rotation.x = -Math.PI / 2;
+  }
+  rune(
+    parent: T.Object3D,
+    x: number,
+    y: number,
+    z: number,
+    scale: number,
+    mat: T.Material,
+    rotation = 0,
+  ) {
+    const rune = place(new T.Group(), x, y, z);
+    parent.add(rune);
+    rune.rotation.y = rotation;
+    for (const [a, b, r] of [
+      [-0.25, 0.03, 0.69],
+      [0.25, 0.03, -0.69],
+      [-0.16, -0.24, -0.8],
+      [0.16, -0.24, 0.8],
+    ]) {
+      const stroke = this.mesh(
+        "block",
+        mat,
+        a * scale,
+        b * scale,
+        0,
+        0.06 * scale,
+        0.55 * scale,
+        0.04,
+        rune,
+      );
+      stroke.rotation.z = r;
+    }
+    this.mesh(
+      "rock",
+      mat,
+      0,
+      0.32 * scale,
+      0,
+      0.21 * scale,
+      0.21 * scale,
+      0.11,
+      rune,
+    );
+  }
+  makeCrystal(p: Point, mat: T.Material, bright: T.Material) {
+    const root = place(new T.Group(), p.x, 0, p.z);
+    this.world.add(root);
+    this.mesh("cylinder", this.trim, 0, 0.035, 0, 0.67, 0.07, 0.67, root);
+    const ring = this.mesh("ring", bright, 0, 0.088, 0, 0.78, 0.78, 0.78, root);
+    ring.rotation.x = Math.PI / 2;
+    const gem = place(new T.Group(), 0, 0.69, 0);
+    root.add(gem);
+    this.mesh("gem", mat, 0, 0, 0, 0.62, 0.66, 0.62, gem).rotation.y = 0.35;
+    this.mesh("tip", mat, 0, -0.46, 0, 0.61, 0.6, 0.61, gem).rotation.z =
+      Math.PI;
+    this.mesh("tip", bright, 0, 0.37, 0, 0.15, 0.25, 0.15, gem);
+    this.glow(gem, 0xffaf3c, 0, 0, 0, 1.7, 0.42);
+    for (let i = 0; i < 3; i++)
+      this.mesh(
+        "rock",
+        bright,
+        Math.cos(i * 2.1) * 0.36,
+        0.31 + i * 0.1,
+        Math.sin(i * 2.1) * 0.36,
+        0.075,
+        0.1,
+        0.075,
+        gem,
+      );
+    this.treasure.set(key(p), root);
+  }
+  trim!: T.MeshStandardMaterial;
+  stone!: T.MeshStandardMaterial;
+  runeMat!: T.MeshStandardMaterial;
+  accent!: T.MeshStandardMaterial;
+  dark!: T.MeshStandardMaterial;
+  makeGuardian(p: Point, variant: number, index: number): Giant {
+    const root = place(new T.Group(), p.x, 0.04, p.z);
+    this.world.add(root);
+    const scale = index ? 0.6 : variant === 9 ? 1.26 : 1;
+    root.scale.setScalar(scale);
+    this.shadow(root, 0, 0.48, 4.6, 3.7);
+    const torso = new T.Group();
+    root.add(torso);
+    torso.position.y = 1.28;
+    const slate = this.mat(themes[variant][2], {
+      map: this.stone.map,
+      roughness: 0.95,
+      flatShading: true,
+    });
+    const raised = this.mat(
+      new T.Color(themes[variant][2]).multiplyScalar(1.6),
+      { map: this.stone.map, flatShading: true },
+    );
+    const bronze = this.mat(themes[variant][5], {
+      map: this.stone.map,
+      metalness: 0.36,
+    });
+    const glow = this.mat(themes[variant][3], {
+      emissive: themes[variant][3],
+      emissiveIntensity: 0.3,
+    });
+    const r = (
+      name: string,
+      mat: T.Material,
+      x: number,
+      y: number,
+      z: number,
+      sx: number,
+      sy: number,
+      sz: number,
+      parent: T.Object3D = torso,
+    ) => this.mesh(name, mat, x, y, z, sx, sy, sz, parent);
+    r("rock", slate, 0, 0.03, 0, 2.65, 2.18, 1.62);
+    r("block", raised, 0, 0.22, 0.4, 1.56, 1.34, 0.75).rotation.z = 0.06;
+    r("block", bronze, 0, -0.38, 0.42, 1.79, 0.19, 0.86);
+    r("rock", bronze, 0, 0.36, 0.85, 0.63, 0.68, 0.23);
+    this.rune(torso, 0, 0.36, 1, 0.61, glow);
+    for (const sign of [-1, 1]) {
+      r("rock", raised, sign * 0.85, 0.61, 0.2, 0.86, 0.83, 1.13).rotation.z =
+        sign * 0.22;
+      r("block", bronze, sign * 0.7, 0.67, 0.51, 0.39, 0.12, 1).rotation.z =
+        sign * 0.49;
+      for (let i = 0; i < 3; i++)
+        r(
+          "block",
+          slate,
+          sign * (0.5 + i * 0.18),
+          -0.03 - i * 0.08,
+          0.85,
+          0.18,
+          0.075,
+          0.04,
+        ).rotation.z = sign * 0.42;
+    }
+    const head = place(new T.Group(), 0, 1.15, 0.09);
+    torso.add(head);
+    r("rock", slate, 0, 0.39, 0, 1.69, 1.53, 1.38, head);
+    r("block", raised, 0, 0.02, 0.28, 1.23, 0.58, 0.79, head);
+    r("block", this.dark, 0, 0.01, 0.679, 0.68, 0.075, 0.055, head);
+    r("block", raised, 0, 0.29, 0.66, 0.22, 0.41, 0.29, head);
+    r("block", bronze, 0, 0.84, 0.35, 1.43, 0.19, 0.71, head);
+    r("rock", bronze, 0, 0.78, 0.67, 0.36, 0.48, 0.18, head);
+    this.rune(head, 0, 0.77, 0.78, 0.3, glow);
+    const eyes: T.Mesh[] = [];
+    const eyeColor = variant % 2 ? 0xffaf67 : 0xffe394;
+    const eyeMat = this.mat(eyeColor, {
+      emissive: eyeColor,
+      emissiveIntensity: 2.4,
+    });
+    for (const sign of [-1, 1]) {
+      r(
+        "block",
+        this.dark,
+        sign * 0.374,
+        0.36,
+        0.609,
+        0.49,
+        0.26,
+        0.17,
+        head,
+      ).rotation.z = sign * 0.13;
+      const eye = r(
+        "orb",
+        eyeMat,
+        sign * 0.37,
+        0.35,
+        0.704,
+        0.34,
+        0.025,
+        0.09,
+        head,
+      );
+      eyes.push(eye);
+      r(
+        "block",
+        raised,
+        sign * 0.4,
+        0.52,
+        0.67,
+        0.53,
+        0.18,
+        0.24,
+        head,
+      ).rotation.z = sign * 0.17;
+      r("rock", bronze, sign * 0.72, 0.57, 0.12, 0.44, 0.62, 0.67, head);
+      const horn = r(
+        variant === 4 ? "cylinder" : variant === 9 ? "tip" : "rock",
+        variant === 1 || variant === 2 ? this.accent : bronze,
+        sign * 0.73,
+        1,
+        0.02,
+        0.35,
+        variant === 9 ? 0.77 : 0.51,
+        0.37,
+        head,
+      );
+      horn.rotation.z = -sign * 0.34;
+    }
+    if (variant === 9) r("tip", bronze, 0, 1.18, 0.03, 0.35, 0.74, 0.38, head);
+    const arms: T.Group[] = [];
+    const feet: T.Group[] = [];
+    for (const sign of [-1, 1]) {
+      const arm = place(new T.Group(), sign * 1.05, 0.53, 0);
+      torso.add(arm);
+      arms.push(arm);
+      r("rock", slate, sign * 0.27, -0.35, 0.16, 0.96, 1.19, 1.03, arm);
+      r(
+        "block",
+        raised,
+        sign * 0.31,
+        -0.71,
+        0.53,
+        0.86,
+        0.72,
+        1.03,
+        arm,
+      ).rotation.z = sign * 0.17;
+      r("block", bronze, sign * 0.32, -0.71, 0.883, 0.82, 0.15, 0.29, arm);
+      r("rock", slate, sign * 0.34, -0.94, 0.89, 0.96, 0.58, 0.79, arm);
+      for (let i = 0; i < 3; i++)
+        r(
+          "block",
+          raised,
+          sign * (0.06 + i * 0.24),
+          -1,
+          1.13,
+          0.202,
+          0.24,
+          0.36,
+          arm,
+        );
+      this.rune(arm, sign * 0.34, -0.68, 1.05, 0.34, glow);
+      const foot = place(new T.Group(), sign * 0.64, 0.25, 0.19);
+      root.add(foot);
+      feet.push(foot);
+      r("rock", slate, 0, 0.34, 0.03, 1.02, 1.1, 0.99, foot);
+      r("block", raised, 0, 0, 0.36, 0.98, 0.49, 1.14, foot);
+      r("block", bronze, 0, 0.085, 0.83, 0.76, 0.14, 0.18, foot);
+      if (variant === 1 || variant === 2 || variant === 7 || variant === 9) {
+        for (let i = 0; i < 3; i++)
+          r(
+            variant === 7 ? "leaf" : "gem",
+            this.accent,
+            sign * (0.2 + i * 0.2),
+            0.16 + i * 0.24,
+            -0.12,
+            0.25,
+            0.55,
+            0.32,
+            arm,
+          ).rotation.z = -sign * 0.55;
+      }
+    }
+    const ring = r("ring", glow, 0, 0.08, 0, 2.05, 2.05, 2.05, root);
+    ring.rotation.x = Math.PI / 2;
+    ring.visible = false;
+    return { root, head, torso, arms, feet, eyes, glow, ring };
+  }
+  batchArchitecture() {
+    const groups = new Map<T.Material, T.Mesh[]>();
+    this.world.updateMatrixWorld(true);
+    this.world.traverse((object) => {
+      if (
+        !(object instanceof T.Mesh) ||
+        object instanceof T.InstancedMesh ||
+        Array.isArray(object.material) ||
+        object.material.transparent
+      )
+        return;
+      const list = groups.get(object.material) ?? [];
+      list.push(object);
+      groups.set(object.material, list);
+    });
+    for (const [mat, meshes] of groups) {
+      if (meshes.length < 5) continue;
+      const arrays = meshes.map((m) => {
+        const g = m.geometry.index
+          ? m.geometry.toNonIndexed()
+          : m.geometry.clone();
+        return g.applyMatrix4(m.matrixWorld);
+      });
+      const combined = mergeGeometries(arrays);
+      arrays.forEach((g) => g.dispose());
+      if (!combined) continue;
+      this.merged.push(combined);
+      const batch = new T.Mesh(combined, mat);
+      batch.receiveShadow = true;
+      batch.castShadow = true;
+      for (const m of meshes) m.removeFromParent();
+      this.world.add(batch);
+    }
+  }
+  load(level: Level, quality: Quality, color: number) {
+    this.light?.shadow.dispose();
+    for (const g of this.merged) g.dispose();
+    this.merged = [];
+    this.world.clear();
+    for (const m of this.materials) m.dispose();
+    this.materials.clear();
+    for (const tx of this.textures) tx.dispose();
+    this.textures = [];
+    for (const name of ["particles", "motes"]) {
+      this.geometry.get(name)?.dispose();
+      this.geometry.delete(name);
+    }
+    this.rings = [];
+    this.bursts = [];
+    this.ringsAge.fill(0);
+    this.burstAge.fill(0);
+    this.boxes = [];
+    this.treasure.clear();
+    this.tileMeshes.clear();
+    this.level = level;
+    this.setQuality(quality);
+    const [, , wall, rune, sky, trim] = themes[level.world];
+    const rng = random(150 + level.world);
+    this.scene.background = new T.Color(sky);
+    this.scene.fog = new T.FogExp2(sky, 0.037);
+    this.glowTexture = this.makeGlow();
+    const stoneMap = this.stoneTexture();
+    this.stone = this.mat(wall, { map: stoneMap });
+    this.trim = this.mat(trim, { map: stoneMap, metalness: 0.23 });
+    this.dark = this.mat(new T.Color(wall).multiplyScalar(0.29), {
+      map: stoneMap,
+    });
+    this.runeMat = this.mat(rune, { emissive: rune, emissiveIntensity: 1.6 });
+    this.accent = this.mat(rune, {
+      emissive: rune,
+      emissiveIntensity: 0.34,
+      metalness: 0.22,
+    });
+    this.light = new T.DirectionalLight(0xffe0a0, 3.3);
+    place(this.light, -3, 9, 6);
+    this.light.castShadow = true;
+    Object.assign(this.light.shadow.camera, {
+      left: -9,
+      right: 9,
+      top: 8,
+      bottom: -8,
+      near: 0.5,
+      far: 28,
+    });
+    this.light.shadow.mapSize.set(1024, 1024);
+    this.light.shadow.bias = -0.00045;
+    this.world.add(this.light, new T.HemisphereLight(0xc6fff0, 0x74675e, 2.6));
+    const rim = new T.DirectionalLight(rune, 2.5);
+    place(rim, 5, 4, -7);
+    this.world.add(rim);
+    this.mesh("block", this.dark, 0, -0.92, 0, 13.95, 1.7, 11.8);
+    this.mesh("block", this.stone, 0, -0.38, 0, 13.78, 0.72, 11.67);
+    this.mesh("block", this.trim, 0, -0.71, 0, 13.96, 0.14, 11.84);
+    const grid = new T.InstancedMesh(this.geo("block"), this.stone, 143);
+    grid.receiveShadow = true;
+    const dummy = new T.Object3D();
+    let k = 0;
+    for (let z = -5; z <= 5; z++)
+      for (let x = -6; x <= 6; x++) {
+        dummy.position.set(x, -0.085, z);
+        dummy.rotation.y = (Math.floor(rng() * 4) * Math.PI) / 2;
+        dummy.scale.set(0.986, 0.2, 0.986);
+        dummy.updateMatrix();
+        grid.setMatrixAt(k, dummy.matrix);
+        grid.setColorAt(k++, new T.Color().setScalar(0.64 + rng() * 0.49));
+      }
+    this.world.add(grid);
+    for (const side of [-1, 1]) {
+      this.mesh("block", this.trim, 6.62 * side, -0.03, 0, 0.18, 0.19, 11.39);
+      this.mesh("block", this.trim, 0, -0.03, 5.56 * side, 13.39, 0.19, 0.18);
+      for (let i = -5; i <= 5; i++) {
+        this.mesh("block", this.stone, i, -0.64, 5.87 * side, 0.9, 0.64, 0.17);
+        if (i % 2 === 0)
+          this.rune(
+            this.world,
+            i,
+            -0.43,
+            5.97 * side,
+            0.25,
+            this.runeMat,
+            side === 1 ? 0 : Math.PI,
+          );
+      }
+    }
+    const pillar = (x: number, z: number, h: number, lamp: boolean) => {
+      this.shadow(this.world, x, z, 1.23, 1.23);
+      this.mesh("block", this.dark, x, 0.1, z, 0.81, 0.2, 0.82);
+      this.mesh("block", this.trim, x, 0.23, z, 0.73, 0.1, 0.72);
+      this.mesh("block", this.stone, x, h * 0.5, z, 0.53, h, 0.55).rotation.y =
+        0.07;
+      this.mesh("block", this.trim, x, h, z, 0.67, 0.16, 0.67);
+      this.rune(this.world, x, h * 0.55, z + 0.29, 0.42, this.runeMat);
+      if (lamp) {
+        this.mesh("cylinder", this.dark, x, h + 0.12, z, 0.52, 0.21, 0.52);
+        this.mesh("rock", this.runeMat, x, h + 0.34, z, 0.31, 0.46, 0.31);
+        this.glow(this.world, rune, x, h + 0.29, z, 1.85, 0.6);
+      }
+    };
+    for (const [x, z, h] of [
+      [-6.4, -5.3, 2.4],
+      [-3.7, -5.45, 2.8],
+      [1.5, -5.45, 2.62],
+      [6.4, -5.3, 2.5],
+      [-6.47, 3.8, 1.27],
+      [6.47, 3.8, 1.27],
+      [-5.8, 4.9, 0.6],
+      [5.8, 4.9, 0.6],
+    ])
+      pillar(x, z, h, true);
+    for (let i = -6; i <= 6; i++) {
+      this.mesh("block", this.dark, i, 0.36, -5.38, 0.98, 0.79, 0.43);
+      if (i % 2 === 0)
+        this.mesh("block", this.stone, i, 0.91, -5.46, 0.83, 0.4, 0.36);
+    }
+    for (const p of level.walls) {
+      this.shadow(this.world, p.x, p.z, 1.35, 1.14);
+      this.mesh("block", this.dark, p.x, 0.12, p.z, 1, 0.26, 1);
+      this.mesh(
+        "block",
+        this.stone,
+        p.x,
+        0.41,
+        p.z,
+        0.985,
+        0.49,
+        0.97,
+      ).rotation.y = (rng() - 0.5) * 0.11;
+      this.mesh("block", this.trim, p.x, 0.67, p.z, 0.94, 0.085, 0.93);
+      if (rng() > 0.43)
+        this.mesh(
+          "rock",
+          this.stone,
+          p.x + 0.2,
+          0.72,
+          p.z + 0.12,
+          0.47,
+          0.33,
+          0.46,
+        ).rotation.y = rng() * 4;
+      this.rune(this.world, p.x, 0.39, p.z + 0.49, 0.31, this.accent);
+    }
+    for (const p of level.hides) {
+      this.shadow(this.world, p.x, p.z, 1.69, 1.45);
+      const disc = this.mesh(
+        "ring",
+        this.runeMat,
+        p.x,
+        0.058,
+        p.z,
+        1.06,
+        1.06,
+        1.06,
+      );
+      disc.rotation.x = Math.PI / 2;
+      for (const s of [-1, 1]) {
+        this.mesh(
+          "block",
+          this.stone,
+          p.x + s * 0.38,
+          0.44,
+          p.z - 0.22,
+          0.19,
+          0.85,
+          0.36,
+        );
+        this.mesh(
+          "block",
+          this.trim,
+          p.x + s * 0.37,
+          0.82,
+          p.z - 0.2,
+          0.28,
+          0.13,
+          0.43,
+        );
+      }
+      this.mesh("block", this.dark, p.x, 0.9, p.z - 0.29, 0.92, 0.21, 0.47);
+      this.rune(this.world, p.x, 0.9, p.z - 0.03, 0.25, this.runeMat);
+    }
+    this.batchArchitecture();
+    this.boxes = level.boxes.map((p) =>
+      this.mesh("block", this.trim, p.x, 0.36, p.z, 0.74, 0.72, 0.74),
+    );
+    const gold = this.mat(0xffbd52, {
+      emissive: 0xfc830e,
+      emissiveIntensity: 1.05,
+      roughness: 0.23,
+      metalness: 0.24,
+    });
+    const lightGold = this.mat(0xffedaa, {
+      emissive: 0xffb940,
+      emissiveIntensity: 1.7,
+    });
+    level.treasures.forEach((p) => this.makeCrystal(p, gold, lightGold));
+    if (level.decoys) {
+      const p = level.bait;
+      this.mesh("cylinder", this.trim, p.x, 0.13, p.z, 0.64, 0.26, 0.64);
+      this.mesh("gem", this.runeMat, p.x, 0.46, p.z, 0.39, 0.62, 0.39);
+      this.glow(this.world, rune, p.x, 0.48, p.z, 1.44);
+    }
+    const hazardColors = {
+      glass: 0x7ee9e9,
+      resonance: 0xc489ff,
+      ice: 0x93d6ff,
+      snow: 0xbcd9ef,
+      crack: 0x77beef,
+      lava: 0xff572a,
+      bridge: 0xffa049,
+      gear: 0xe3a059,
+      barrier: 0xd3ab84,
+      shadow: 0x555480,
+      lantern: 0xffe58c,
+      vanish: 0x9feeff,
+      wind: 0xaad8df,
+      moss: 0x5bba74,
+      boulder: 0xaa8b66,
+      vines: 0x48a466,
+    };
+    for (const p of level.tiles) {
+      const color = hazardColors[p.kind];
+      const material = this.mat(color, {
+        metalness: 0.27,
+        roughness: 0.45,
+        emissive: color,
+        emissiveIntensity: 0.18,
+      });
+      const m = this.mesh(
+        p.kind === "gear" ? "cylinder" : "block",
+        material,
+        p.x,
+        0.012,
+        p.z,
+        0.94,
+        0.095,
+        0.94,
+      );
+      this.tileMeshes.set(key(p), m);
+      if (p.kind === "resonance" || p.kind === "lantern") {
+        this.mesh(
+          p.kind === "resonance" ? "gem" : "rock",
+          material,
+          p.x,
+          0.23,
+          p.z,
+          0.31,
+          0.48,
+          0.31,
+        );
+        this.glow(this.world, color, p.x, 0.45, p.z, 1.45, 0.48);
+      } else {
+        for (let i = -1; i <= 1; i++)
+          this.mesh(
+            "block",
+            this.dark,
+            i * 0.19,
+            0.51,
+            0,
+            0.075,
+            0.08,
+            0.68,
+            m,
+          ).rotation.y = 0.43;
+      }
+    }
+    this.portal = new T.Group();
+    place(this.portal, level.exit.x, 0.055, level.exit.z);
+    this.world.add(this.portal);
+    this.gateMaterial = this.mat(0x546e78, {
+      emissive: 0x40f6cf,
+      emissiveIntensity: 0.14,
+      transparent: true,
+      opacity: 0.3,
+      side: T.DoubleSide,
+      depthWrite: false,
+    });
+    this.gate = this.mesh(
+      "disc",
+      this.gateMaterial,
+      0,
+      0.91,
+      0,
+      1.4,
+      1.8,
+      1,
+      this.portal,
+    );
+    this.mesh(
+      "cylinder",
+      this.dark,
+      0,
+      0.035,
+      0,
+      1.84,
+      0.18,
+      1.37,
+      this.portal,
+    );
+    this.mesh("cylinder", this.trim, 0, 0.12, 0, 1.58, 0.13, 1.16, this.portal);
+    for (let i = 0; i < 11; i++) {
+      const a = (i * Math.PI) / 10;
+      const b = this.mesh(
+        "block",
+        i % 2 ? this.stone : this.trim,
+        Math.cos(a) * 0.83,
+        0.49 + Math.sin(a) * 1.29,
+        0,
+        0.36,
+        0.4,
+        0.44,
+        this.portal,
+      );
+      b.rotation.z = a - Math.PI / 2;
+    }
+    for (const side of [-1, 1]) {
+      this.mesh(
+        "block",
+        this.stone,
+        side * 0.83,
+        0.28,
+        0,
+        0.35,
+        0.56,
+        0.44,
+        this.portal,
+      );
+      this.rune(this.portal, side * 0.83, 0.38, 0.25, 0.33, this.runeMat);
+    }
+    this.mesh("ring", this.accent, 0, 0.89, 0.14, 1.33, 1.72, 1, this.portal);
+    this.glow(this.portal, rune, 0, 1.47, 0, 2.8, 0.2);
+    this.giants = level.guardians.map((p, i) =>
+      this.makeGuardian(p, level.world, i),
+    );
+    this.player = new T.Group();
+    this.orb = new T.Group();
+    this.world.add(this.player);
+    this.player.add(this.orb);
+    this.shadow(this.player, 0, 0, 0.82, 0.78);
+    this.skin = this.mat(color, {
+      emissive: color,
+      emissiveIntensity: 1.02,
+      roughness: 0.24,
+    });
+    this.mesh("orb", this.skin, 0, 0.46, 0, 0.62, 0.64, 0.62, this.orb);
+    const orbRing = this.mesh(
+      "ring",
+      this.runeMat,
+      0,
+      0.47,
+      0,
+      0.83,
+      0.83,
+      0.83,
+      this.orb,
+    );
+    orbRing.rotation.x = 1.24;
+    orbRing.rotation.y = 0.32;
+    for (const x of [-0.105, 0.105]) {
+      this.mesh("orb", this.dark, x, 0.49, 0.282, 0.1, 0.164, 0.069, this.orb);
+      this.mesh(
+        "orb",
+        lightGold,
+        x - 0.012,
+        0.524,
+        0.313,
+        0.039,
+        0.052,
+        0.025,
+        this.orb,
+      );
+    }
+    this.glow(this.orb, color, 0, 0.46, 0, 1.72, 0.59);
+    for (let i = 0; i < 18; i++) {
+      const mat = new T.MeshBasicMaterial({
+        color: rune,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      this.materials.add(mat);
+      const m = this.mesh("ring", mat, 0, 0.09, 0);
+      m.rotation.x = Math.PI / 2;
+      m.visible = false;
+      this.rings.push(m);
+    }
+    for (let i = 0; i < 65; i++) {
+      const m = this.mesh(
+        "rock",
+        i % 3 ? this.runeMat : lightGold,
+        0,
+        0,
+        0,
+        0.081,
+        0.081,
+        0.081,
+      );
+      m.visible = false;
+      m.castShadow = false;
+      this.bursts.push(m);
+    }
+    const ambient = new Float32Array(220 * 3);
+    for (let i = 0; i < 220; i++)
+      ambient.set(
+        [(rng() - 0.5) * 35, rng() * 12 - 2, (rng() - 0.5) * 33],
+        i * 3,
+      );
+    const moteGeo = new T.BufferGeometry();
+    moteGeo.setAttribute("position", new T.BufferAttribute(ambient, 3));
+    this.geometry.set("motes", moteGeo);
+    const moteMat = new T.PointsMaterial({
+      color: rune,
+      size: 0.104,
+      map: this.glowTexture,
+      transparent: true,
+      opacity: 0.58,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+    });
+    this.materials.add(moteMat);
+    this.motes = new T.Points(moteGeo, moteMat);
+    this.world.add(this.motes);
+    for (let i = 0; i < 28; i++) {
+      const side = i % 2 ? -1 : 1,
+        x = side * (7 + rng() * 12),
+        z = rng() * 23 - 11;
+      const ruin = this.mesh(
+        "rock",
+        i % 3 ? this.dark : this.stone,
+        x,
+        -2.2 + rng() * 1.2,
+        z,
+        0.6 + rng() * 2.3,
+        1.2 + rng() * 2.6,
+        0.7 + rng() * 2,
+      );
+      ruin.rotation.set(rng() * 0.8, rng() * 6, rng() * 0.8);
+    }
+    if (
+      level.world === 7 ||
+      level.world === 6 ||
+      level.world === 2 ||
+      level.world === 4
+    )
+      for (let i = 0; i < 14; i++) {
+        const x = (i % 2 ? -1 : 1) * (7 + rng() * 2),
+          z = rng() * 11 - 5.5,
+          h = 0.5 + rng() * 1.5;
+        this.mesh("cylinder", this.dark, x, h * 0.5 - 1, z, 0.29, h, 0.25);
+        this.mesh(
+          level.world === 7
+            ? "leaf"
+            : level.world === 2
+              ? "gem"
+              : level.world === 4
+                ? "cylinder"
+                : "rock",
+          this.accent,
+          x,
+          h - 0.7,
+          z,
+          0.7,
+          h,
+          0.68,
+        );
+      }
+    this.focus.set(0, 0, 0);
+    this.shake = 0;
+    this.viewTime = 0;
+  }
+  effect(e: Event) {
+    if (e.power && e.power >= 11) {
+      const i = this.ringIndex++ % this.rings.length;
+      const m = this.rings[i];
+      m.visible = true;
+      m.position.set(e.p.x, 0.09, e.p.z);
+      m.scale.setScalar(0.2);
+      this.ringsAge[i] = 1;
+      (m.material as T.MeshBasicMaterial).color.set(
+        e.type === "wake" || e.type === "stomp"
+          ? 0xff784d
+          : e.type === "decoy"
+            ? 0xd181ff
+            : 0x72ebd1,
+      );
+    }
+    if (e.type === "wake") this.shake = 0.37;
+    if (e.type === "stomp") this.shake = Math.max(this.shake, 0.09);
+    if (["collect", "wake", "win", "portal"].includes(e.type)) {
+      const count = e.type === "win" ? 42 : e.type === "wake" ? 26 : 12;
+      for (let j = 0; j < count; j++) {
+        const i = this.burstIndex++ % this.bursts.length;
+        const m = this.bursts[i];
+        m.visible = true;
+        this.burstAge[i] = 0.5 + Math.random() * 0.65;
+        m.position.set(e.p.x, e.type === "wake" ? 2 : 0.58, e.p.z);
+        this.burstVel.set(
+          [
+            (Math.random() - 0.5) * 2.7,
+            1 + Math.random() * 2,
+            (Math.random() - 0.5) * 2.7,
+          ],
+          i * 3,
+        );
+      }
+    }
+  }
+  resetVisuals() {
+    this.ringsAge.fill(0);
+    this.burstAge.fill(0);
+    for (const mesh of [...this.rings, ...this.bursts]) mesh.visible = false;
+    this.shake = 0;
+    this.viewTime = 0;
+  }
+  paint(sim: Simulation, dt: number, playing: boolean, frameTime = dt) {
+    this.viewTime += dt;
+    const t = this.viewTime;
+    const anim = this.reduced ? 0 : t;
+    place(this.player, sim.player.x, 0, sim.player.z);
+    this.orb.position.y =
+      sim.height + (sim.hidden ? -0.24 : Math.sin(anim * 4) * 0.05);
+    this.orb.rotation.y = Math.sin(sim.heading) * 0.32;
+    this.orb.scale.set(
+      sim.hidden ? 0.63 : 1 + Math.sin(anim * 4) * 0.033,
+      sim.hidden ? 0.66 : 1 - Math.sin(anim * 4) * 0.04,
+      1,
+    );
+    for (const [id, g] of this.treasure) {
+      g.visible = sim.remaining.has(id);
+      g.children[2].rotation.y = anim * 1.45;
+      g.children[2].position.y =
+        0.66 + Math.sin(anim * 3 + g.position.x) * 0.12;
+    }
+    this.boxes.forEach((m, i) => {
+      m.position.x = sim.boxes[i].x;
+      m.position.z = sim.boxes[i].z;
+    });
+    for (const [id, m] of this.tileMeshes) {
+      const tile = sim.tiles.get(id)!;
+      const mat = m.material as T.MeshStandardMaterial;
+      mat.emissiveIntensity = active(tile, sim.time)
+        ? tile.kind === "gear" ||
+          tile.kind === "lava" ||
+          tile.kind === "barrier"
+          ? 0.9
+          : 0.39
+        : sim.broken.has(id)
+          ? 0.03
+          : 0.21;
+      if (tile.kind === "gear") m.rotation.y = anim * 1.38;
+      if (tile.kind === "vanish" || tile.kind === "bridge")
+        m.position.y = active(tile, sim.time) ? -0.065 : 0.012;
+    }
+    this.gateMaterial.opacity = sim.portal ? 0.66 : 0.16;
+    this.gateMaterial.emissiveIntensity = sim.portal ? 1.45 : 0.19;
+    this.gate.scale.x = 1.37 + Math.sin(anim * 3.3) * 0.09;
+    this.giants.forEach((g, i) => {
+      const s = sim.guardians[i];
+      place(g.root, s.pos.x, 0.035, s.pos.z);
+      const active = ["Awake", "Chasing", "Searching"].includes(s.state);
+      const alert = s.state !== "Sleeping";
+      const amount = active
+        ? 1
+        : s.state === "Partially awake"
+          ? 0.6
+          : alert
+            ? 0.34
+            : 0.02;
+      g.glow.emissiveIntensity = 0.26 + amount * 2.3;
+      g.head.rotation.x = 0.13 - amount * 0.21 + Math.sin(anim * 1.2) * 0.035;
+      g.head.rotation.y = clamp(Math.sin(s.facing) * 0.7, -0.65, 0.65);
+      const gait =
+        active || s.state === "Investigating"
+          ? Math.sin(anim * (active ? 9 : 5))
+          : 0;
+      g.torso.position.y =
+        1.25 +
+        amount * 0.22 +
+        Math.abs(gait) * 0.13 +
+        Math.sin(anim * 1.2) * 0.03;
+      g.torso.rotation.y = clamp(Math.sin(s.facing) * 0.42, -0.44, 0.44);
+      g.arms.forEach((arm, j) => {
+        arm.rotation.x = gait * (j ? -0.22 : 0.22);
+        arm.rotation.z = (j ? 1 : -1) * amount * 0.16;
+      });
+      g.feet.forEach((foot, j) => {
+        foot.position.z = 0.21 + gait * (j ? -0.26 : 0.26);
+        foot.position.y = 0.24 + Math.max(0, gait * (j ? -0.16 : 0.16));
+      });
+      g.eyes.forEach((eye, j) => {
+        eye.scale.y = active
+          ? 0.15
+          : j === 0 || this.cover
+            ? 0.022 + amount * 0.17
+            : 0.014 + amount * 0.042;
+      });
+      if (this.cover) {
+        g.eyes[0].scale.y = 0.16;
+        g.glow.emissiveIntensity = 1.2;
+      }
+      g.ring.visible = s.state === "Investigating" || active;
+      g.ring.scale.setScalar(1.85 + Math.sin(anim * 3) * 0.18);
+    });
+    this.motes.rotation.y = anim * 0.013;
+    this.motes.position.y = Math.sin(anim * 0.36) * 0.35;
+    for (let i = 0; i < this.rings.length; i++)
+      if (this.ringsAge[i] > 0) {
+        const a = (this.ringsAge[i] = Math.max(
+            0,
+            this.ringsAge[i] - dt * 1.22,
+          )),
+          m = this.rings[i];
+        m.visible = a > 0;
+        m.scale.setScalar(0.3 + (1 - a) * 5.4);
+        (m.material as T.MeshBasicMaterial).opacity = a * 0.54;
+      }
+    for (let i = 0; i < this.bursts.length; i++)
+      if (this.burstAge[i] > 0) {
+        const m = this.bursts[i],
+          j = i * 3;
+        const a = (this.burstAge[i] = Math.max(0, this.burstAge[i] - dt));
+        m.visible = a > 0;
+        m.position.x += this.burstVel[j] * dt;
+        m.position.y += this.burstVel[j + 1] * dt;
+        m.position.z += this.burstVel[j + 2] * dt;
+        this.burstVel[j + 1] -= dt * 4;
+        m.scale.setScalar(0.039 + a * 0.079);
+        m.rotation.y += dt * 5;
+      }
+    const portrait = this.aspect < 0.95;
+    (this.scene.fog as T.FogExp2).density = portrait ? 0.018 : 0.029;
+    const f = portrait
+      ? Math.min(1.52, 0.96 / this.aspect)
+      : Math.max(0.94, 1.52 / this.aspect);
+    const factor = Math.min(1, dt * 3.1);
+    const targetX =
+      (portrait ? 0 : -1.56) + sim.player.x * (portrait ? 0.12 : 0.11);
+    const targetZ =
+      (portrait ? 0.28 : -0.06) +
+      sim.player.z * 0.09 +
+      Number(sim.portal) * -0.32;
+    this.focus.x += (targetX - this.focus.x) * factor;
+    this.focus.z += (targetZ - this.focus.z) * factor;
+    this.shake = Math.max(0, this.shake - dt * 0.63);
+    const shake = this.reduced || !this.allowShake ? 0 : this.shake;
+    const cameraDistance = portrait ? 1.06 + f * 0.67 : f;
+    this.camera.position.set(
+      this.focus.x + 0.85 + Math.sin(t * 65) * shake,
+      12.45 * cameraDistance,
+      14.85 * cameraDistance + this.focus.z,
+    );
+    this.camera.lookAt(this.focus.x, 0.21, this.focus.z);
+    if (this.cover) {
+      const v = this.coverVariant;
+      this.camera.position.set(
+        v === 1 ? -5.7 : v === 2 ? 5.4 : 3.7,
+        portrait ? 4.6 : 5.1,
+        portrait ? 9.9 : 9.1,
+      );
+      this.camera.lookAt(
+        portrait ? -0.65 : v === 2 ? -0.65 : -1.19,
+        1.72,
+        -2.7,
+      );
+      if (v === 3) {
+        this.camera.position.set(sim.player.x + 0.4, 1.25, sim.player.z + 2.75);
+        this.camera.lookAt(sim.player.x, 0.46, sim.player.z);
+        this.camera.fov = 31;
+        this.camera.updateProjectionMatrix();
+      }
+    }
+    this.renderer.render(this.scene, this.camera);
+    if (playing && dt > 0) {
+      this.samples.push(frameTime * 1000);
+      if (this.samples.length > 480) this.samples.shift();
+      if (
+        ++this.frameCount % 100 === 0 &&
+        this.quality === "auto" &&
+        this.samples.length >= 100
+      ) {
+        const average =
+          this.samples.slice(-100).reduce((a, b) => a + b, 0) / 100;
+        this.slow = average > 24 ? this.slow + 1 : 0;
+        if (this.slow >= 1 && this.pixel > 0.72) {
+          this.pixel = Math.max(0.72, this.pixel - 0.12);
+          this.renderer.setPixelRatio(this.pixel);
+          this.slow = 0;
+        }
+      }
+    }
+  }
+  stats() {
+    const s = this.samples.slice().sort((a, b) => a - b);
+    return {
+      frames: s.length,
+      p50: s[Math.floor(s.length * 0.5)] ?? 0,
+      p95: s[Math.floor(s.length * 0.95)] ?? 0,
+      fps: s.length ? (1000 * s.length) / s.reduce((a, b) => a + b, 0) : 0,
+      ...this.renderer.info.render,
+      geometries: this.renderer.info.memory.geometries,
+      textures: this.renderer.info.memory.textures,
+    };
+  }
+}

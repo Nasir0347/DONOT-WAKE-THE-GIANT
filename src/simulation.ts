@@ -1,0 +1,549 @@
+import {
+  active,
+  distance,
+  inBounds,
+  key,
+  neighbors,
+  isDanger,
+  type Level,
+  type Point,
+} from "./levels";
+export type State =
+  | "Sleeping"
+  | "Restless"
+  | "Suspicious"
+  | "Investigating"
+  | "Partially awake"
+  | "Awake"
+  | "Searching"
+  | "Chasing"
+  | "Recovering"
+  | "Returning to sleep";
+export const stateRules: Record<State, number> = {
+  Sleeping: 0,
+  Restless: 0.5,
+  Suspicious: 0.65,
+  Investigating: 1.2,
+  "Partially awake": 0.8,
+  Awake: 0.65,
+  Searching: 3.5,
+  Chasing: 1.1,
+  Recovering: 1,
+  "Returning to sleep": 1.4,
+};
+const alert: State[] = [
+  "Sleeping",
+  "Restless",
+  "Suspicious",
+  "Investigating",
+  "Partially awake",
+];
+const round = (p: Point) => ({ x: Math.round(p.x), z: Math.round(p.z) });
+export type Input = {
+  x: number;
+  z: number;
+  sprint: boolean;
+  sneak: boolean;
+  jump: boolean;
+  interact: boolean;
+  decoy: boolean;
+};
+export const idle: Input = {
+  x: 0,
+  z: 0,
+  sprint: false,
+  sneak: false,
+  jump: false,
+  interact: false,
+  decoy: false,
+};
+export type Event = {
+  type:
+    | "collect"
+    | "impact"
+    | "glass"
+    | "warning"
+    | "decoy"
+    | "hide"
+    | "step"
+    | "wake"
+    | "stomp"
+    | "portal"
+    | "win"
+    | "fail"
+    | "award";
+  p: Point;
+  power?: number;
+  text?: string;
+};
+export type Guardian = {
+  pos: Point;
+  home: Point;
+  echo: Point;
+  lastSeen: Point;
+  state: State;
+  age: number;
+  heard: number;
+  facing: number;
+  lost: number;
+  step: number;
+  route: Point[];
+  repath: number;
+  target: string;
+};
+export class Simulation {
+  time = 0;
+  distance = 0;
+  player: Point;
+  velocity = { x: 0, z: 0 };
+  height = 0;
+  vertical = 0;
+  hidden = false;
+  noise = 0;
+  peak = 0;
+  quiet = 0;
+  collected = 0;
+  decoys: number;
+  events: Event[] = [];
+  awards = new Set<string>();
+  remaining: Set<string>;
+  boxes: Point[];
+  walls: Set<string>;
+  tiles: Map<string, Level["tiles"][number]>;
+  broken = new Set<string>();
+  guardians: Guardian[];
+  outcome: "win" | "fail" | null = null;
+  reason = "";
+  portal = false;
+  stepAge = 0;
+  impactCooldown = 0;
+  close = false;
+  hideUsed = false;
+  heading = 0;
+  constructor(public level: Level) {
+    this.player = { ...level.spawn };
+    this.remaining = new Set(level.treasures.map(key));
+    this.boxes = level.boxes.map((p) => ({ ...p }));
+    this.walls = new Set(level.walls.map(key));
+    this.tiles = new Map(level.tiles.map((t) => [key(t), t]));
+    this.decoys = level.decoys;
+    this.guardians = level.guardians.map((home) => ({
+      home,
+      pos: { ...home },
+      echo: { ...home },
+      lastSeen: { ...home },
+      state: level.mode === "rush" ? "Awake" : "Sleeping",
+      age: 0,
+      heard: 0,
+      facing: 0,
+      lost: 0,
+      step: 0,
+      route: [],
+      repath: 0,
+      target: "",
+    }));
+  }
+  emit(type: Event["type"], p = this.player, power?: number, text?: string) {
+    this.events.push({ type, p: { ...p }, power, text });
+  }
+  award(text: string) {
+    if (!this.awards.has(text)) {
+      this.awards.add(text);
+      this.emit("award", this.player, undefined, text);
+    }
+  }
+  sound(
+    p: Point,
+    power: number,
+    radius: number,
+    kind: Event["type"] = "impact",
+  ) {
+    this.noise = Math.min(100, this.noise + power);
+    this.peak = Math.max(this.peak, this.noise);
+    if (power >= 7 || kind === "step") this.emit(kind, p, power);
+    for (const g of this.guardians) {
+      const d = distance(g.pos, p);
+      if (d > radius) continue;
+      g.heard = Math.min(100, g.heard + power * (1 - (d / radius) * 0.42));
+      if (power >= 7 || g.heard >= 25) {
+        g.echo = { ...p };
+        g.repath = 0;
+      }
+    }
+  }
+  open(p: Point) {
+    return (
+      inBounds(p) &&
+      !this.walls.has(key(p)) &&
+      !this.boxes.some((b) => key(b) === key(p))
+    );
+  }
+  sight(a: Point, b: Point) {
+    const samples = Math.ceil(distance(a, b) * 4);
+    for (let j = 1; j < samples; j++) {
+      const f = j / samples;
+      if (
+        this.walls.has(
+          key(round({ x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f })),
+        )
+      )
+        return false;
+    }
+    return true;
+  }
+  route(a: Point, b: Point) {
+    const start = round(a),
+      goal = key(round(b)),
+      seen = new Map<string, Point | null>([[key(start), null]]),
+      queue = [start];
+    for (const p of queue) {
+      if (key(p) === goal) {
+        const path: Point[] = [];
+        let current: Point | null = p;
+        while (current && key(current) !== key(start)) {
+          path.unshift(current);
+          current = seen.get(key(current)) ?? null;
+        }
+        return path;
+      }
+      for (const n of neighbors(p)) {
+        const id = key(n);
+        if (this.open(n) && !seen.has(id)) {
+          seen.set(id, p);
+          queue.push(n);
+        }
+      }
+    }
+    return [];
+  }
+  transition(g: Guardian, state: State) {
+    if (g.state === state) return;
+    g.state = state;
+    g.age = 0;
+    g.repath = 0;
+    if (state === "Awake") this.emit("wake", g.pos, 34);
+    if (state === "Suspicious" || state === "Partially awake")
+      this.emit("warning", g.pos);
+  }
+  steer(g: Guardian, target: Point, speed: number, dt: number) {
+    const id = key(round(target));
+    g.repath -= dt;
+    if (g.repath <= 0 || g.target !== id) {
+      g.route = this.route(g.pos, target);
+      g.repath = 0.45;
+      g.target = id;
+    }
+    if (g.route.length && distance(g.pos, g.route[0]) < 0.06) g.route.shift();
+    const next = g.route[0] ?? (key(round(g.pos)) === id ? target : null);
+    if (!next) return;
+    const d = distance(g.pos, next);
+    if (d < 0.035) return;
+    const length = Math.min(d, dt * speed);
+    g.facing = Math.atan2(next.x - g.pos.x, next.z - g.pos.z);
+    g.pos.x += ((next.x - g.pos.x) * length) / d;
+    g.pos.z += ((next.z - g.pos.z) * length) / d;
+    g.step += length;
+    if (g.step > 0.83) {
+      g.step = 0;
+      this.emit("stomp", g.pos, 14);
+    }
+  }
+  updateGuardian(g: Guardian, dt: number) {
+    g.age += dt;
+    g.heard = Math.max(0, g.heard - (g.state === "Sleeping" ? 5 : 7) * dt);
+    const d = distance(g.pos, this.player);
+    const lit =
+      this.level.world !== 5 ||
+      d < 2.35 ||
+      Array.from(this.tiles.values()).some(
+        (t) => t.kind === "lantern" && distance(t, this.player) < 1.3,
+      );
+    const visible =
+      !this.hidden && lit && d < 4.8 && this.sight(g.pos, this.player);
+    if (visible) g.lastSeen = { ...this.player };
+    let ready = g.age >= stateRules[g.state];
+    const threshold = this.level.difficulty * 9;
+    if (alert.includes(g.state) && ready) {
+      if (g.heard >= 90 - threshold) this.transition(g, "Awake");
+      else if (g.heard >= 75 - threshold) this.transition(g, "Partially awake");
+      else if (g.heard >= 49 - threshold) this.transition(g, "Investigating");
+      else if (g.heard >= 36 - threshold) this.transition(g, "Suspicious");
+      else if (g.heard >= 24 - threshold) this.transition(g, "Restless");
+      else if (g.state !== "Sleeping" && g.heard < 14)
+        this.transition(g, "Recovering");
+      ready = g.age >= stateRules[g.state];
+    }
+    const speed =
+      1.35 +
+      this.level.difficulty * 0.95 +
+      Number(this.level.mode === "rush") * 0.42;
+    switch (g.state) {
+      case "Sleeping":
+        break;
+      case "Restless":
+      case "Suspicious":
+      case "Partially awake":
+        g.facing = Math.atan2(g.echo.x - g.pos.x, g.echo.z - g.pos.z);
+        break;
+      case "Investigating":
+        this.steer(g, g.echo, 0.72 + this.level.difficulty * 0.25, dt);
+        if (d < 0.5 && !this.hidden && this.time > 2)
+          this.fail("The guardian found Glim.");
+        if (
+          ready &&
+          (distance(g.pos, g.echo) < 0.25 || g.age > 7) &&
+          g.heard < 49 - threshold
+        )
+          this.transition(g, "Recovering");
+        break;
+      case "Awake":
+        if (ready) this.transition(g, visible ? "Chasing" : "Searching");
+        break;
+      case "Chasing":
+        g.lost = visible ? 0 : g.lost + dt;
+        this.steer(g, g.lastSeen, speed, dt);
+        if (d < 1.12 && d > 0.54 && !this.hidden) this.close = true;
+        if (d < 0.51 && !this.hidden) this.fail("The guardian caught Glim.");
+        if (ready && g.lost > 0.85) {
+          g.echo = { ...g.lastSeen };
+          this.transition(g, "Searching");
+        }
+        break;
+      case "Searching":
+        this.steer(g, g.echo, speed * 0.72, dt);
+        if (visible) {
+          g.lost = 0;
+          this.transition(g, "Chasing");
+        } else if (ready)
+          this.transition(
+            g,
+            this.level.mode === "rush" ? "Awake" : "Recovering",
+          );
+        break;
+      case "Recovering":
+        if (ready)
+          this.transition(
+            g,
+            g.heard >= 49 ? "Investigating" : "Returning to sleep",
+          );
+        break;
+      case "Returning to sleep":
+        this.steer(g, g.home, 0.85, dt);
+        if (ready && (distance(g.home, g.pos) < 0.18 || g.age > 11))
+          this.transition(g, "Sleeping");
+        break;
+    }
+  }
+  fail(reason: string) {
+    if (!this.outcome) {
+      this.outcome = "fail";
+      this.reason = reason;
+      this.emit("fail");
+    }
+  }
+  blocked(x: number, z: number) {
+    if (Math.abs(x) > 6.33 || Math.abs(z) > 5.33) return true;
+    for (let gx = Math.floor(x - 0.68); gx <= Math.ceil(x + 0.68); gx++)
+      for (let gz = Math.floor(z - 0.68); gz <= Math.ceil(z + 0.68); gz++) {
+        if (
+          Math.abs(gx - x) < 0.67 &&
+          Math.abs(gz - z) < 0.67 &&
+          !this.open({ x: gx, z: gz }) &&
+          inBounds({ x: gx, z: gz })
+        )
+          return true;
+      }
+    return false;
+  }
+  update(dt: number, input: Input) {
+    if (this.outcome) return;
+    this.time += dt;
+    this.impactCooldown -= dt;
+    this.noise = Math.max(0, this.noise - 7.4 * dt);
+    if (this.noise < 30) this.quiet += dt;
+    const hide = this.level.hides.find((p) => distance(p, this.player) < 0.62);
+    if (input.interact && hide) {
+      this.hidden = !this.hidden;
+      this.hideUsed = true;
+      this.emit("hide");
+      if (
+        this.hidden &&
+        this.guardians.some(
+          (g) => g.state === "Chasing" || g.state === "Searching",
+        )
+      )
+        this.award("Close Call");
+    }
+    const magnitude = Math.hypot(input.x, input.z);
+    if (magnitude > 0.1) this.hidden = false;
+    if (input.interact && !hide) {
+      const box = this.boxes.find((p) => distance(p, this.player) < 1.34);
+      if (box) {
+        const axis =
+          Math.abs(box.x - this.player.x) > Math.abs(box.z - this.player.z);
+        const next = {
+          x: box.x + (axis ? Math.sign(box.x - this.player.x) : 0),
+          z: box.z + (axis ? 0 : Math.sign(box.z - this.player.z)),
+        };
+        if (
+          this.open(next) &&
+          ![
+            this.level.exit,
+            ...this.level.treasures,
+            ...this.level.hides,
+            ...this.level.guardians,
+            this.level.bait,
+          ].some((p) => key(p) === key(next))
+        ) {
+          Object.assign(box, next);
+          this.sound(box, 26, 9);
+        }
+      }
+    }
+    if (input.decoy && this.decoys > 0) {
+      this.decoys--;
+      this.sound(this.level.bait, 57, 16, "decoy");
+      if (
+        this.guardians.some(
+          (g) => g.heard >= 45 && distance(g.echo, this.level.bait) < 0.1,
+        )
+      )
+        this.award("Echo Trick");
+    }
+    const tile = this.tiles.get(key(round(this.player)));
+    const friction = ["ice", "moss"].includes(tile?.kind ?? "") ? 2.1 : 13;
+    const sprint = input.sprint && !input.sneak;
+    const speed = this.hidden ? 0 : input.sneak ? 1.5 : sprint ? 4.6 : 2.8;
+    const scale = Math.max(1, magnitude);
+    this.velocity.x +=
+      ((input.x / scale) * speed - this.velocity.x) *
+      Math.min(1, dt * friction);
+    this.velocity.z +=
+      ((input.z / scale) * speed - this.velocity.z) *
+      Math.min(1, dt * friction);
+    if (tile?.kind === "wind" && !this.hidden)
+      this.velocity.x += dt * 8 * Math.sin(this.time * 2 + tile.phase);
+    if (magnitude > 0.1) this.heading = Math.atan2(input.x, input.z);
+    if (input.jump && this.level.jump && this.height === 0 && !this.hidden) {
+      this.vertical = 4.6;
+      this.height = 0.01;
+    }
+    if (this.height > 0) {
+      this.height += this.vertical * dt;
+      this.vertical -= 13 * dt;
+      if (this.height <= 0) {
+        this.height = 0;
+        this.vertical = 0;
+        this.sound(this.player, 13, 6);
+      }
+    }
+    const x = this.player.x + this.velocity.x * dt,
+      z = this.player.z + this.velocity.z * dt;
+    const before = { ...this.player };
+    if (!this.blocked(x, this.player.z)) this.player.x = x;
+    else {
+      if (sprint && this.impactCooldown <= 0) {
+        this.sound(this.player, 16, 8);
+        this.impactCooldown = 0.48;
+      }
+      this.velocity.x = 0;
+    }
+    if (!this.blocked(this.player.x, z)) this.player.z = z;
+    else {
+      if (sprint && this.impactCooldown <= 0) {
+        this.sound(this.player, 16, 8);
+        this.impactCooldown = 0.48;
+      }
+      this.velocity.z = 0;
+    }
+    const moved = distance(before, this.player);
+    this.distance += moved;
+    this.stepAge += moved;
+    if (this.stepAge > (sprint ? 0.45 : 0.67) && this.height === 0) {
+      this.stepAge = 0;
+      this.sound(
+        this.player,
+        (tile?.kind === "snow" ? 0.27 : 1) *
+          (input.sneak ? 0.6 : sprint ? 9 : 2.3),
+        sprint ? 9 : 4,
+        "step",
+      );
+    }
+    if (tile && this.height < 0.26 && distance(tile, this.player) < 0.53) {
+      if (tile.kind === "glass" && !this.broken.has(key(tile))) {
+        this.broken.add(key(tile));
+        this.sound(tile, 41, 12, "glass");
+      }
+      if (tile.kind === "resonance" && !this.broken.has(key(tile))) {
+        const queue = [tile];
+        this.broken.add(key(tile));
+        for (const t of queue) {
+          this.sound(t, t === tile ? 22 : 16, 9);
+          for (const p of neighbors(t)) {
+            const other = this.tiles.get(key(p));
+            if (other?.kind === "resonance" && !this.broken.has(key(other))) {
+              this.broken.add(key(other));
+              queue.push(other);
+            }
+          }
+        }
+      }
+      if (isDanger(tile.kind) && active(tile, this.time))
+        this.fail(
+          `Glim was caught by ${tile.kind === "vanish" ? "a fading platform" : "the " + tile.kind}.`,
+        );
+    }
+    for (const p of this.level.treasures)
+      if (this.remaining.has(key(p)) && distance(p, this.player) < 0.52) {
+        this.remaining.delete(key(p));
+        this.collected++;
+        this.emit("collect", p);
+        if (!this.remaining.size) {
+          this.portal = true;
+          this.emit("portal", this.level.exit);
+          if (this.peak < 25) this.award("Silent Collector");
+        }
+      }
+    this.guardians.forEach((g) => this.updateGuardian(g, dt));
+    if (
+      this.close &&
+      this.guardians.every((g) => distance(g.pos, this.player) > 2)
+    )
+      this.award("Close Call");
+    if (
+      !this.outcome &&
+      this.portal &&
+      distance(this.level.exit, this.player) < 0.59
+    ) {
+      this.outcome = "win";
+      if (this.peak < 25) this.award("Perfect Sneak");
+      if (
+        this.guardians.some(
+          (g) => g.state === "Chasing" || g.state === "Searching",
+        ) ||
+        this.close
+      )
+        this.award("Giant Escape");
+      if (this.awards.size >= 3) this.award("Legendary Run");
+      this.emit("win");
+    }
+  }
+}
+export function score(sim: Simulation) {
+  const quiet = Math.round((100 * sim.quiet) / Math.max(0.01, sim.time));
+  const stars =
+    sim.outcome === "win"
+      ? 1 + Number(quiet >= 65) + Number(sim.peak < 55 && sim.time < 90)
+      : 0;
+  const coins = stars ? sim.collected * 5 + stars * 4 + sim.awards.size * 2 : 0;
+  return {
+    quiet,
+    stars,
+    coins,
+    points:
+      sim.collected * 100 +
+      stars * 75 +
+      sim.awards.size * 50 +
+      Math.floor(sim.distance * 2),
+  };
+}

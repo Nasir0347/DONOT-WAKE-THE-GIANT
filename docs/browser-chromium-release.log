@@ -1,0 +1,52 @@
+
+> dont-wake-the-giant@1.0.0 test:e2e
+> playwright test --project Chromium --reporter=list
+
+
+Running 7 tests using 1 worker
+
+(node:16644) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:16644) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 1 [Chromium] › tests\browser\game.spec.ts:18:1 › renders nested production assets and reports engine support (4.0s)
+  x  2 [Chromium] › tests\browser\game.spec.ts:42:1 › clears First Light through the live portal and saves the award (23.1s)
+(node:128) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:128) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 3 [Chromium] › tests\browser\game.spec.ts:74:1 › keyboard movement, collection, pause, restart and bounded render resources (10.6s)
+  ok 4 [Chromium] › tests\browser\game.spec.ts:115:1 › supports all requested viewports and responsive iframe sizing (16.1s)
+  ok 5 [Chromium] › tests\browser\game.spec.ts:141:1 › touch joystick moves Glim and cancel releases the input (8.2s)
+  ok 6 [Chromium] › tests\browser\game.spec.ts:190:1 › restores progression and settings, and enters all four modes (35.2s)
+  ok 7 [Chromium] › tests\browser\packages.spec.ts:2:1 › extracted ZIPs load and handle SDK availability (13.6s)
+
+
+  1) [Chromium] › tests\browser\game.spec.ts:42:1 › clears First Light through the live portal and saves the award 
+
+    Error: [2mexpect([22m[31mlocator[39m[2m).[22mtoBeVisible[2m([22m[2m)[22m failed
+
+    Locator: getByRole('heading', { name: 'Chamber cleared' })
+    Expected: visible
+    Timeout: 5000ms
+    Error: element(s) not found
+
+    Call log:
+    [2m  - Expect "toBeVisible" with timeout 5000ms[22m
+    [2m  - waiting for getByRole('heading', { name: 'Chamber cleared' })[22m
+
+
+      107 |   await expect(
+      108 |     page.getByRole("heading", { name: "Chamber cleared" }),
+    > 109 |   ).toBeVisible();
+          |     ^
+      110 |   await expect(page.locator(".award-list")).toContainText("First Escape");
+      111 |   await page.reload();
+      112 |   await expect(page.locator(game)).toHaveAttribute("data-screen", "home");
+        at C:\Users\Dell\Documents\ChatGPT\DON'T WAKE THE GIANT_ 3D\tests\browser\game.spec.ts:109:5
+
+    Error Context: test-results\game-clears-First-Light-th-b8a0e--portal-and-saves-the-award-Chromium\error-context.md
+
+  1 failed
+    [Chromium] › tests\browser\game.spec.ts:42:1 › clears First Light through the live portal and saves the award 
+  6 passed (2.0m)

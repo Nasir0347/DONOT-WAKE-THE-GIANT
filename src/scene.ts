@@ -23,6 +23,23 @@ const place = <M extends T.Object3D>(
   return mesh;
 };
 const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
+const cosmeticKind: Record<number, string> = {
+  0xffaf50: "crown",
+  0x3ded93: "crest",
+  0x4c8aff: "visor",
+  0xff466e: "visor",
+  0xbc78ff: "halo",
+  0x9decff: "crest",
+  0xff652f: "crest",
+  0x4b4b77: "visor",
+  0xff8ad4: "halo",
+  0x8877fc: "halo",
+  0x33f5ff: "visor",
+  0xff4be1: "halo",
+  0xe3a875: "crown",
+  0xa1fa40: "crest",
+  0xffedae: "crown",
+};
 type Giant = {
   root: T.Group;
   head: T.Group;
@@ -30,6 +47,7 @@ type Giant = {
   arms: T.Group[];
   feet: T.Group[];
   eyes: T.Mesh[];
+  brows: T.Mesh[];
   glow: T.MeshStandardMaterial;
   ring: T.Mesh;
   vision: T.Mesh<T.BufferGeometry, T.MeshBasicMaterial>;
@@ -83,15 +101,19 @@ export class GameScene {
   faces!: [T.Texture, T.Texture];
   arms: T.Group[] = [];
   skinGlow!: T.Sprite;
+  cosmetics!: Record<string, T.Group>;
   cover = false;
   coverVariant = 0;
   reduced = false;
   allowShake = true;
   software = false;
   merged: T.BufferGeometry[] = [];
-  constructor(public mount: HTMLElement) {
+  constructor(
+    public mount: HTMLElement,
+    capture = false,
+  ) {
     this.renderer = new T.WebGLRenderer({
-      antialias: false,
+      antialias: capture,
       alpha: false,
       powerPreference: "high-performance",
     });
@@ -309,13 +331,82 @@ export class GameScene {
     this.skin.color.setHex(color);
     this.skin.emissive.setHex(color);
     this.skinGlow.material.color.setHex(color);
+    for (const [kind, group] of Object.entries(this.cosmetics))
+      group.visible = kind === cosmeticKind[color];
+  }
+  makeCosmetics(warm: T.Material, crystal: T.Material, ink: T.Material) {
+    const pieces = Object.fromEntries(
+      ["crown", "crest", "visor", "halo"].map((kind) => [kind, new T.Group()]),
+    );
+    for (const group of Object.values(pieces)) this.orb.add(group);
+    const crown = this.mesh(
+      "ring",
+      warm,
+      0,
+      0.72,
+      0,
+      0.43,
+      0.43,
+      1,
+      pieces.crown,
+    );
+    crown.rotation.x = Math.PI / 2;
+    for (const x of [-0.14, 0, 0.14]) {
+      this.mesh(
+        "tip",
+        warm,
+        x,
+        0.8,
+        0.055,
+        0.115,
+        x === 0 ? 0.23 : 0.15,
+        0.11,
+        pieces.crown,
+      );
+      const shard = this.mesh(
+        "crystal",
+        crystal,
+        x,
+        0.76,
+        0.01,
+        0.19,
+        x === 0 ? 0.31 : 0.19,
+        0.17,
+        pieces.crest,
+      );
+      shard.rotation.z = -x;
+      this.mesh(
+        "block",
+        ink,
+        x * 1.64,
+        0.58,
+        0.28,
+        0.11,
+        0.11,
+        0.075,
+        pieces.visor,
+      );
+    }
+    const halo = this.mesh(
+      "ring",
+      crystal,
+      0,
+      0.72,
+      -0.03,
+      0.86,
+      0.86,
+      1,
+      pieces.halo,
+    );
+    halo.rotation.x = Math.PI / 2.65;
+    return pieces;
   }
   copyPreview(canvas: HTMLCanvasElement, kind: string) {
     const source = this.renderer.domElement,
       ctx = canvas.getContext("2d");
     if (!ctx || !source.width || !source.height) return;
     const aspect = canvas.width / canvas.height;
-    const zoom = kind === "skin" ? 0.58 : 0.88;
+    const zoom = kind === "skin" ? 0.96 : 0.88;
     const w = Math.min(source.width, source.height * aspect) * zoom;
     const h = w / aspect;
     ctx.drawImage(
@@ -550,8 +641,9 @@ export class GameScene {
     r("block", bronze, 0, 0.84, 0.35, 1.43, 0.19, 0.71, head);
     r("rock", bronze, 0, 0.78, 0.67, 0.36, 0.48, 0.18, head);
     this.rune(head, 0, 0.77, 0.78, 0.3, glow);
-    const eyes: T.Mesh[] = [];
-    const eyeColor = variant === 3 ? 0xff50c3 : 0xce38ff;
+    const eyes: T.Mesh[] = [],
+      brows: T.Mesh[] = [];
+    const eyeColor = variant === 0 ? 0xcf57ff : themes[variant][3];
     const eyeMat = this.mat(eyeColor, {
       emissive: eyeColor,
       emissiveIntensity: 2.4,
@@ -581,17 +673,31 @@ export class GameScene {
       );
       eyes.push(eye);
       this.glow(eye, eyeColor, 0, 0, 0.26, 2.8, 0.73);
-      r(
+      const brow = r(
         "block",
         raised,
         sign * 0.4,
         0.52,
         0.67,
-        0.53,
+        0.56,
         0.18,
-        0.24,
+        0.25,
         head,
-      ).rotation.z = sign * 0.17;
+      );
+      brow.rotation.z = sign * 0.17;
+      brows.push(brow);
+      r(
+        "block",
+        bronze,
+        sign * 0.58,
+        0.82,
+        0.69,
+        0.27,
+        0.1,
+        0.07,
+        head,
+      ).rotation.z = sign * 0.11;
+      r("rock", slate, sign * 0.53, 0.12, 0.59, 0.49, 0.31, 0.35, head);
       r("rock", bronze, sign * 0.72, 0.57, 0.12, 0.44, 0.62, 0.67, head);
       const horn = r(
         variant === 4 ? "cylinder" : variant === 9 ? "tip" : "rock",
@@ -685,7 +791,19 @@ export class GameScene {
     const search = this.mesh("ring", coneMaterial, 0, 0.086, 0, 2.2, 2.2, 2.2);
     search.rotation.x = Math.PI / 2;
     search.visible = false;
-    return { root, head, torso, arms, feet, eyes, glow, ring, vision, search };
+    return {
+      root,
+      head,
+      torso,
+      arms,
+      feet,
+      eyes,
+      brows,
+      glow,
+      ring,
+      vision,
+      search,
+    };
   }
   batchArchitecture() {
     const groups = new Map<T.Material, T.Mesh[]>();
@@ -761,7 +879,7 @@ export class GameScene {
       emissiveIntensity: 0.34,
       metalness: 0.22,
     });
-    this.light = new T.DirectionalLight(0xffe0a0, 3.3);
+    this.light = new T.DirectionalLight(0xffd79a, 3.65);
     place(this.light, -3, 9, 6);
     this.light.castShadow = true;
     Object.assign(this.light.shadow.camera, {
@@ -774,8 +892,11 @@ export class GameScene {
     });
     this.light.shadow.mapSize.set(1024, 1024);
     this.light.shadow.bias = -0.00045;
-    this.world.add(this.light, new T.HemisphereLight(0xafbdff, 0x4e3c84, 2.55));
-    const rim = new T.DirectionalLight(0x9572ff, 3.4);
+    this.world.add(this.light, new T.HemisphereLight(0xdfe9ff, 0x765244, 2.1));
+    const rim = new T.DirectionalLight(
+      level.world === 0 ? 0x7aa9ff : rune,
+      3.05,
+    );
     place(rim, 5, 4, -7);
     this.world.add(rim);
     const amber = this.mat(0xffbe60, {
@@ -786,6 +907,26 @@ export class GameScene {
     this.materials.add(moonMaterial);
     this.mesh("orb", moonMaterial, -6.4, 7.5, -20, 2.6, 2.6, 2.6);
     this.glow(this.world, 0xb5a5ff, -6.4, 7.5, -20, 7.8, 0.38);
+    const pool = new T.MeshBasicMaterial({
+      color: 0xffb257,
+      map: this.glowTexture,
+      transparent: true,
+      opacity: 0.29,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+      toneMapped: false,
+    });
+    this.materials.add(pool);
+    for (const [x, z, size] of [
+      [-5.8, 4.1, 3.4],
+      [5.8, 4.1, 3.4],
+      [-5.3, -3.5, 3],
+      [5.6, -3.5, 3.5],
+    ]) {
+      const wash = this.mesh("plane", pool, x, 0.044, z, size, size, 1);
+      wash.rotation.x = -Math.PI / 2;
+      wash.castShadow = false;
+    }
     const crystal = this.mat(0x28bffa, {
       emissive: 0x03a5f5,
       emissiveIntensity: 0.68,
@@ -1246,6 +1387,8 @@ export class GameScene {
       this.arms.push(arm);
     }
     this.skinGlow = this.glow(this.orb, color, 0, 0.46, -0.24, 1.91, 0.48);
+    this.cosmetics = this.makeCosmetics(lightGold, this.accent, boot);
+    this.setSkin(color);
     for (let i = 0; i < 18; i++) {
       const mat = new T.MeshBasicMaterial({
         color: rune,
@@ -1295,9 +1438,9 @@ export class GameScene {
     this.materials.add(moteMat);
     this.motes = new T.Points(moteGeo, moteMat);
     this.world.add(this.motes);
-    for (let i = 0; i < 28; i++) {
+    for (let i = 0; i < (level.world === 6 ? 12 : 5); i++) {
       const side = i % 2 ? -1 : 1,
-        x = side * (7 + rng() * 12),
+        x = side * (11 + rng() * 12),
         z = rng() * 23 - 11;
       const ruin = this.mesh(
         "rock",
@@ -1400,14 +1543,24 @@ export class GameScene {
       failed = this.shot === "fail",
       shop = this.shot === "shop";
     const portrait = this.aspect < 0.95;
-    if (hero || won || failed || shop) {
+    if (hero || won || failed || shop || this.cover) {
       place(
         this.player,
-        shop ? 0 : portrait ? -0.33 : -2.42,
+        shop
+          ? 0
+          : this.cover
+            ? portrait
+              ? -0.1
+              : -2.05
+            : portrait
+              ? -0.33
+              : -2.42,
         0,
-        shop ? 3.4 : 2.65,
+        shop ? 3.4 : this.cover ? 0.6 : 2.65,
       );
-      this.player.scale.setScalar(shop ? 1.55 : portrait ? 1.93 : 2.25);
+      this.player.scale.setScalar(
+        shop ? 1.45 : this.cover ? 2.3 : portrait ? 1.93 : 2.25,
+      );
       this.orb.position.y = won
         ? 0.19 + (1 - Math.cos(anim * 5)) * 0.17
         : Math.sin(anim * 2.3) * 0.029;
@@ -1416,8 +1569,13 @@ export class GameScene {
         : hero
           ? 0.15
           : -0.14;
-    } else this.player.scale.setScalar(1.1);
-    this.face.material.map = this.faces[failed ? 1 : 0];
+    } else this.player.scale.setScalar(portrait ? 1.49 : 1.54);
+    this.face.material.map =
+      this.faces[
+        failed || (playing && sim.guardians.some((g) => g.state === "Chasing"))
+          ? 1
+          : 0
+      ];
     this.face.scale.y = 0.48 * (anim % 5.1 > 4.94 ? 0.2 : 1);
     this.arms.forEach(
       (a, i) =>
@@ -1517,6 +1675,10 @@ export class GameScene {
             ? 0.022 + amount * 0.17
             : 0.014 + amount * 0.042;
       });
+      g.brows.forEach((brow, j) => {
+        brow.position.y = 0.52 + amount * (j ? 0.035 : 0.08);
+        brow.rotation.z = (j ? 1 : -1) * (0.17 + amount * 0.17);
+      });
       if (this.cover || hero) {
         g.eyes[0].scale.y = hero ? 0.07 + Math.sin(anim * 0.75) * 0.035 : 0.16;
         if (hero) g.eyes[1].scale.y = 0.035;
@@ -1592,7 +1754,7 @@ export class GameScene {
     this.focus.z += (targetZ - this.focus.z) * factor;
     this.shake = Math.max(0, this.shake - dt * 0.63);
     const shake = this.reduced || !this.allowShake ? 0 : this.shake;
-    const cameraDistance = portrait ? 1.06 + f * 0.67 : f;
+    const cameraDistance = portrait ? 1.06 + f * 0.67 : f * 0.96;
     this.camera.position.set(
       this.focus.x + 2.45 + Math.sin(t * 65) * shake,
       12.45 * cameraDistance,
@@ -1613,7 +1775,11 @@ export class GameScene {
       this.camera.lookAt(0, 0.25, -0.9);
     }
     if (shop) {
-      this.camera.position.set(0.05, 1.95, 6.54);
+      this.camera.position.set(
+        0.05,
+        1.55,
+        3.4 + Math.max(3.5, 3.45 / this.aspect),
+      );
       this.camera.lookAt(0, 0.79, 3.4);
     }
     if (this.cover) {

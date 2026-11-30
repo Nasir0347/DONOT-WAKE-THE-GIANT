@@ -1,4 +1,5 @@
 import { Audio } from "./audio";
+import { bindings, gameKeys, inputCode, matchesKey } from "./controls";
 import {
   campaign,
   createLevel,
@@ -33,6 +34,7 @@ const channel =
 const platform = new Platform(channel);
 const ui = new UI(document.querySelector<HTMLElement>("#interface")!);
 const mount = document.querySelector<HTMLElement>("#scene")!;
+const gameRoot = document.querySelector<HTMLElement>("#game")!;
 let local: StoragePort | undefined;
 try {
   local = window.localStorage;
@@ -50,6 +52,7 @@ let sim = new Simulation(campaign[0]);
 let scene: GameScene;
 let screen: Screen = "play";
 let back: Screen = "home";
+let controlsBack: Screen = "pause";
 let selectedWorld = 0;
 let selectedMission = 1;
 let presentation: Simulation | undefined;
@@ -65,7 +68,14 @@ let rewardUsed = false;
 let ad = false;
 let focusLost = document.hidden;
 let running = false;
-let touch = matchMedia("(pointer: coarse)").matches;
+const coarsePointer = matchMedia("(pointer: coarse)");
+let platformTouch: boolean | undefined;
+const useTouchControls = () =>
+  platformTouch ??
+  (coarsePointer.matches ||
+    (navigator.maxTouchPoints > 0 &&
+      /Android|iPhone|iPad|iPod/.test(navigator.userAgent)));
+let touch = useTouchControls();
 let raf = 0;
 let last = 0;
 let accumulator = 0;
@@ -99,10 +109,21 @@ const view = (): View => ({
   result,
   retryHint,
   total: lastRun,
-  reward: platform.ads && !rewardUsed,
+  reward: rewardAvailable(),
   ad,
   touch,
 });
+function rewardAvailable() {
+  const level = sim.level;
+  return (
+    platform.ads &&
+    !rewardUsed &&
+    sim.outcome === "win" &&
+    level.mode === "story" &&
+    level.n % 5 === 0 &&
+    level.n % 4 !== 0
+  );
+}
 function resetInput() {
   held.clear();
   runPointers.clear();
@@ -157,8 +178,9 @@ function show(next: Screen) {
   if (next === "shop") previewSkin = saves.value.skin;
   screen = next;
   resetInput();
-  platform.play(next === "play");
+  platform.play(next === "play" && !focusLost);
   drawUI();
+  if (next === "play" && !touch) gameRoot.focus({ preventScroll: true });
   if (next === "win" || next === "final") {
     const x = scene.aspect < 0.95 ? -0.33 : -2.42;
     scene.effect({ type: "win", p: { x, z: 2.65 } });
@@ -320,6 +342,15 @@ async function action(value: string) {
       load(createLevel(1, "endless", l.seed));
     return;
   }
+  if (value === "controls") {
+    controlsBack = screen;
+    show("controls");
+    return;
+  }
+  if (value === "close-controls") {
+    show(controlsBack);
+    return;
+  }
   if (value === "settings") {
     back = screen;
     show("settings");
@@ -330,7 +361,7 @@ async function action(value: string) {
     return;
   }
   if (value === "home") {
-    if (screen === "pause") resumeTo = sim.level;
+    if (screen === "pause" || screen === "controls") resumeTo = sim.level;
     show("home");
     return;
   }
@@ -361,7 +392,7 @@ async function action(value: string) {
     chooseDaily();
     return;
   }
-  if (value === "reward" && !rewardUsed && platform.ads) {
+  if (value === "reward" && rewardAvailable()) {
     if (await advertise("rewarded")) {
       rewardUsed = true;
       saves.change((s) => {
@@ -447,6 +478,8 @@ ui.root.addEventListener("click", (e) => {
     unlockAudio();
     audio.click();
     void action(button.dataset.action!);
+    if (screen === "play" && !touch && e.detail > 0)
+      gameRoot.focus({ preventScroll: true });
   }
 });
 ui.root.addEventListener("change", (e) => {
@@ -464,50 +497,69 @@ ui.root.addEventListener("change", (e) => {
   });
   settings();
 });
-const gameKeys = new Set([
-  "KeyW",
-  "KeyA",
-  "KeyS",
-  "KeyD",
-  "ArrowUp",
-  "ArrowDown",
-  "ArrowLeft",
-  "ArrowRight",
-  "ShiftLeft",
-  "ShiftRight",
-  "KeyC",
-  "Space",
-  "KeyE",
-  "KeyQ",
-  "Escape",
-  "KeyP",
-  "KeyR",
-]);
+
 window.addEventListener("keydown", (e) => {
-  if (!running || !gameKeys.has(e.code) || e.altKey || e.metaKey || e.ctrlKey)
+  const code = inputCode(e);
+  if (
+    !running ||
+    !gameKeys.has(code) ||
+    e.isComposing ||
+    e.altKey ||
+    e.metaKey ||
+    e.ctrlKey ||
+    (e.target instanceof Element &&
+      e.target.closest("input, select, textarea, [contenteditable=true]"))
+  )
     return;
-  if (e.code === "Escape" || e.code === "KeyP") {
+  if (
+    code === "Escape" &&
+    (channel !== "standalone" || document.fullscreenElement)
+  )
+    return;
+  if (code === "Escape" || matchesKey("pause", code)) {
     if (screen === "play" || screen === "pause") {
       e.preventDefault();
       if (!e.repeat) void action(screen === "play" ? "pause" : "resume");
     }
     return;
   }
+  if (
+    matchesKey("controls", code) &&
+    !touch &&
+    (screen === "play" || screen === "controls")
+  ) {
+    e.preventDefault();
+    if (!e.repeat)
+      void action(screen === "play" ? "controls" : "close-controls");
+    return;
+  }
   if (screen !== "play") return;
-  if (e.code === "Space" && (e.target as HTMLElement | null)?.closest("button"))
+  if (code === "Space" && (e.target as HTMLElement | null)?.closest("button"))
     return;
   e.preventDefault();
   unlockAudio();
-  held.add(e.code);
+  held.add(code);
   if (e.repeat) return;
-  if (e.code === "KeyE") pending.interact = true;
-  if (e.code === "KeyQ") pending.decoy = true;
-  if (e.code === "Space") pending.jump = true;
-  if (e.code === "KeyR") void action("restart");
+  if (matchesKey("interact", code)) pending.interact = true;
+  if (matchesKey("echo", code)) {
+    if (sim.decoys) pending.decoy = true;
+    else
+      ui.toast(
+        sim.level.decoys
+          ? "No echoes left in this chamber."
+          : "Echo is available in later chambers.",
+      );
+  }
+  if (matchesKey("jump", code)) {
+    if (sim.level.jump) pending.jump = true;
+    else ui.toast("Jump unlocks in Level 3.");
+  }
+  if (matchesKey("restart", code)) void action("restart");
 });
-window.addEventListener("keyup", (e) => held.delete(e.code));
+window.addEventListener("keyup", (e) => held.delete(inputCode(e)));
 function visibility() {
   focusLost = document.hidden;
+  platform.play(running && screen === "play" && !focusLost);
   resetInput();
   audio.background = focusLost;
   audio.apply();
@@ -524,18 +576,19 @@ window.addEventListener("focus", () => {
   audio.background = document.hidden;
   audio.apply();
 });
-window.addEventListener(
-  "pointerdown",
-  (event) => {
-    unlockAudio();
-    if (!touch && event.pointerType === "touch") {
-      touch = true;
-      ui.root.dataset.touch = "true";
-      if (screen === "play") ui.tick(view());
-    }
-  },
-  { passive: true },
-);
+mount.addEventListener("pointerdown", () => {
+  if (running && screen === "play" && !touch)
+    gameRoot.focus({ preventScroll: true });
+});
+window.addEventListener("pointerdown", unlockAudio, { passive: true });
+coarsePointer.addEventListener("change", () => {
+  const next = useTouchControls();
+  if (touch === next) return;
+  touch = next;
+  resetInput();
+  if (running) drawUI();
+});
+window.addEventListener("touchend", unlockAudio, { passive: true });
 window.addEventListener("resize", () => {
   if (joy) resetInput();
 });
@@ -615,20 +668,15 @@ for (const event of ["pointerup", "pointercancel", "lostpointercapture"])
     if (joy?.id === id) releaseJoy();
   });
 function controls(): Input {
+  const pressed = (action: keyof typeof bindings) =>
+    bindings[action].codes.some((code) => held.has(code));
   return {
     ...idle,
     ...pending,
-    x:
-      move.x +
-      Number(held.has("KeyD") || held.has("ArrowRight")) -
-      Number(held.has("KeyA") || held.has("ArrowLeft")),
-    z:
-      move.z +
-      Number(held.has("KeyS") || held.has("ArrowDown")) -
-      Number(held.has("KeyW") || held.has("ArrowUp")),
-    sprint:
-      held.has("ShiftLeft") || held.has("ShiftRight") || runPointers.size > 0,
-    sneak: held.has("KeyC"),
+    x: move.x + Number(pressed("right")) - Number(pressed("left")),
+    z: move.z + Number(pressed("down")) - Number(pressed("up")),
+    sprint: pressed("run") || runPointers.size > 0,
+    sneak: pressed("sneak"),
   };
 }
 function frame(now: number) {
@@ -691,7 +739,9 @@ async function start() {
   platform.setLoading(true);
   saves.connect(platform.sdk?.data);
   const device = platform.sdk?.user?.systemInfo?.device?.type?.toLowerCase();
-  if (device === "mobile" || device === "tablet") touch = true;
+  if (device === "mobile" || device === "tablet" || device === "desktop")
+    platformTouch = device !== "desktop";
+  touch = useTouchControls();
   try {
     scene = new GameScene(mount);
   } catch {
@@ -714,6 +764,11 @@ async function start() {
         longTasks,
         x: sim.player.x,
         z: sim.player.z,
+        height: sim.height,
+        hidden: sim.hidden,
+        decoys: sim.decoys,
+        collected: sim.collected,
+        firstBox: sim.boxes[0],
         n: sim.level.n,
         screen,
         elapsed: sim.time,
@@ -741,18 +796,30 @@ async function start() {
   platform.setLoading(false);
   running = true;
   show(cover ? "cover" : saves.value.intro ? "home" : "play");
-  if (import.meta.env.DEV && params.has("visual-review")) {
+  if (
+    (import.meta.env.DEV || import.meta.env.MODE === "visualqa") &&
+    params.has("visual-review")
+  ) {
     void import("./visual-review").then(({ installVisualReview }) =>
       installVisualReview({ load, current: () => sim, show }),
     );
   }
   platform.progress(Object.keys(saves.value.stars).length);
   raf = requestAnimationFrame(frame);
+  let interrupted: Screen = screen;
   scene.renderer.domElement.addEventListener("webglcontextlost", (e) => {
+    interrupted = screen;
     e.preventDefault();
     cancelAnimationFrame(raf);
     running = false;
     show("error");
+  });
+  scene.renderer.domElement.addEventListener("webglcontextrestored", () => {
+    last = 0;
+    accumulator = 0;
+    running = true;
+    show(interrupted);
+    raf = requestAnimationFrame(frame);
   });
 }
 void start();

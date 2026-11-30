@@ -21,7 +21,7 @@ export const themes = [
   [
     "Forgotten Temple",
     "Ancient Stone Guardian",
-    0x665299,
+    0x766452,
     0x43d9ed,
     0x151a57,
     0xd39962,
@@ -86,10 +86,10 @@ const hazards: Hazard[][] = [
 const titles = [
   [
     "First Light",
-    "The Quiet Path",
-    "Beneath the Eye",
-    "The Hidden Niche",
-    "Stone Whispers",
+    "Stay Quiet",
+    "Fragile Floor",
+    "Hide and Seek",
+    "The Giant Awakens",
     "The Split Hall",
     "The Watcher",
     "The Long Way",
@@ -391,6 +391,16 @@ export function createLevel(n: number, mode: Mode = "story", seed = 0): Level {
         reserved.add(key(p));
       }
     }
+    if (mode === "story" && n === 3) {
+      const glass = [
+        { x: 0, z: 1 },
+        { x: 1, z: 1 },
+      ].filter((point) => !reserved.has(key(point)));
+      for (const point of glass) {
+        tiles.push({ ...point, kind: "glass", phase: 0 });
+        reserved.add(key(point));
+      }
+    }
     const types = hazards[world];
     for (let i = 0; i < (types.length ? 9 + stage : 0); i++) {
       const p = { x: Math.floor(rng() * 11) - 5, z: Math.floor(rng() * 7) - 3 };
@@ -429,7 +439,12 @@ export function createLevel(n: number, mode: Mode = "story", seed = 0): Level {
     boxes,
     tiles,
     bait,
-    decoys: world >= 1 || mode !== "story" ? 2 + Number(world >= 8) : 0,
+    decoys:
+      n === 5 && mode === "story"
+        ? 1
+        : world >= 1 || mode !== "story"
+          ? 2 + Number(world >= 8)
+          : 0,
     jump: n >= 3 || mode !== "story",
     guardians,
     difficulty: Math.min(1.25, (mode === "story" ? n - 1 : n * 4) / 100),

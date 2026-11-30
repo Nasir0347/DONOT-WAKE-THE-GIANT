@@ -1,0 +1,14 @@
+
+> dont-wake-the-giant@1.0.0 test:e2e
+> playwright test --project Chromium --output=release/qa-missions -g selects a real mission --reporter=list
+
+
+Running 1 test using 1 worker
+
+(node:14264) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:14264) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 1 [Chromium] › tests\browser\game.spec.ts:371:1 › selects a real mission and keeps locked worlds previewable (30.3s)
+
+  1 passed (1.5m)

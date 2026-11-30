@@ -7,6 +7,7 @@ const types = {
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".png": "image/png",
+  ".webp": "image/webp",
 };
 const port = Number(process.env.GIANT_TEST_PORT ?? 4180);
 createServer(async (req, res) => {
@@ -19,12 +20,15 @@ createServer(async (req, res) => {
     return;
   }
   const pkg = pathname.match(/^\/packages\/(basic|full|standalone)\//);
-  const prefix = pkg ? pkg[0] : "/nested/game/";
+  const review = pathname.startsWith("/review/");
+  const prefix = pkg ? pkg[0] : review ? "/review/" : "/nested/game/";
   if (!pathname.startsWith(prefix)) {
     res.writeHead(404).end();
     return;
   }
-  const root = resolve(pkg ? "release/extracted/" + pkg[1] : "dist");
+  const root = resolve(
+    pkg ? "release/extracted/" + pkg[1] : review ? "dist/visualqa" : "dist",
+  );
   try {
     const path = resolve(
       root,

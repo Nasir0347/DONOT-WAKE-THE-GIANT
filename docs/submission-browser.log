@@ -1,0 +1,108 @@
+
+> dont-wake-the-giant@1.0.0 test:e2e
+> playwright test --project Chromium --project WebKit --reporter=list
+
+
+Running 22 tests using 1 worker
+
+(node:18160) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:18160) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok  1 [Chromium] › tests\browser\game.spec.ts:18:1 › renders nested production assets and reports engine support (5.9s)
+  x   2 [Chromium] › tests\browser\game.spec.ts:42:1 › clears First Light through the live portal and saves the award (27.9s)
+(node:21424) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:21424) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok  3 [Chromium] › tests\browser\game.spec.ts:76:1 › keyboard movement, collection, pause, restart and bounded render resources (18.2s)
+  x   4 [Chromium] › tests\browser\game.spec.ts:117:1 › supports all requested viewports and responsive iframe sizing (1.6m)
+(node:11360) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:11360) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok  5 [Chromium] › tests\browser\game.spec.ts:143:1 › first-run guide, menu sizing, and Settings navigation remain usable (1.8m)
+  ok  6 [Chromium] › tests\browser\game.spec.ts:224:1 › touch joystick moves Glim and cancel releases the input (56.4s)
+  ok  7 [Chromium] › tests\browser\game.spec.ts:273:1 › restores progression and settings, and enters all four modes (2.3m)
+  x   8 [Chromium] › tests\browser\game.spec.ts:346:1 › selects a real mission and keeps locked worlds previewable (48.9s)
+(node:13244) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:13244) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok  9 [Chromium] › tests\browser\game.spec.ts:401:1 › scales and separates touch controls on phones and tablets (39.0s)
+  ok 10 [Chromium] › tests\browser\game.spec.ts:471:1 › persists the mobile sliders and starts the floating pad under the thumb (18.8s)
+  ok 11 [Chromium] › tests\browser\packages.spec.ts:2:1 › extracted ZIPs load and handle SDK availability (22.7s)
+(node:22516) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:22516) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 12 [WebKit] › tests\browser\game.spec.ts:18:1 › renders nested production assets and reports engine support (32.0s)
+  -  13 [WebKit] › tests\browser\game.spec.ts:42:1 › clears First Light through the live portal and saves the award
+  ok 14 [WebKit] › tests\browser\game.spec.ts:76:1 › keyboard movement, collection, pause, restart and bounded render resources (7.6s)
+  -  15 [WebKit] › tests\browser\game.spec.ts:117:1 › supports all requested viewports and responsive iframe sizing
+  -  16 [WebKit] › tests\browser\game.spec.ts:143:1 › first-run guide, menu sizing, and Settings navigation remain usable
+  -  17 [WebKit] › tests\browser\game.spec.ts:224:1 › touch joystick moves Glim and cancel releases the input
+  -  18 [WebKit] › tests\browser\game.spec.ts:273:1 › restores progression and settings, and enters all four modes
+  -  19 [WebKit] › tests\browser\game.spec.ts:346:1 › selects a real mission and keeps locked worlds previewable
+  -  20 [WebKit] › tests\browser\game.spec.ts:401:1 › scales and separates touch controls on phones and tablets
+  -  21 [WebKit] › tests\browser\game.spec.ts:471:1 › persists the mobile sliders and starts the floating pad under the thumb
+  -  22 [WebKit] › tests\browser\packages.spec.ts:2:1 › extracted ZIPs load and handle SDK availability
+
+
+  1) [Chromium] › tests\browser\game.spec.ts:42:1 › clears First Light through the live portal and saves the award 
+
+    Error: [2mexpect([22m[31mlocator[39m[2m).[22mtoBeVisible[2m([22m[2m)[22m failed
+
+    Locator: getByRole('heading', { name: 'Level Completed!' })
+    Expected: visible
+    Timeout: 5000ms
+    Error: element(s) not found
+
+    Call log:
+    [2m  - Expect "toBeVisible" with timeout 5000ms[22m
+    [2m  - waiting for getByRole('heading', { name: 'Level Completed!' })[22m
+
+
+      110 |   await expect(
+      111 |     page.getByRole("heading", { name: "Level Completed!" }),
+    > 112 |   ).toBeVisible();
+          |     ^
+      113 |   await expect(page.locator(".award-list")).toContainText("First Escape");
+      114 |   await page.reload();
+      115 |   await expect(page.locator(game)).toHaveAttribute("data-screen", "home");
+        at E:\DON'T WAKE THE GIANT\_ 3D\tests\browser\game.spec.ts:112:5
+
+    Error Context: test-results\game-clears-First-Light-th-b8a0e--portal-and-saves-the-award-Chromium\error-context.md
+
+  2) [Chromium] › tests\browser\game.spec.ts:117:1 › supports all requested viewports and responsive iframe sizing 
+
+    Error: Timeout 5000ms exceeded while waiting on the predicate
+
+      198 |     const canvas = frame.locator("canvas");
+      199 |     await expect(canvas).toBeVisible();
+    > 200 |     await expect
+          |     ^
+      201 |       .poll(async () => Math.round((await canvas.boundingBox())!.width))
+      202 |       .toBe(width);
+      203 |     expect(
+        at E:\DON'T WAKE THE GIANT\_ 3D\tests\browser\game.spec.ts:200:5
+
+  3) [Chromium] › tests\browser\game.spec.ts:346:1 › selects a real mission and keeps locked worlds previewable 
+
+    Error: Timeout 5000ms exceeded while waiting on the predicate
+
+      384 |     page.getByRole("button", { name: "Continue", exact: true }),
+      385 |   ).toBeDisabled();
+    > 386 |   await expect
+          |   ^
+      387 |     .poll(() =>
+      388 |       page.locator(".world-preview canvas").evaluate((element) => {
+      389 |         const canvas = element as HTMLCanvasElement;
+        at E:\DON'T WAKE THE GIANT\_ 3D\tests\browser\game.spec.ts:386:3
+
+  3 failed
+    [Chromium] › tests\browser\game.spec.ts:42:1 › clears First Light through the live portal and saves the award 
+    [Chromium] › tests\browser\game.spec.ts:117:1 › supports all requested viewports and responsive iframe sizing 
+    [Chromium] › tests\browser\game.spec.ts:346:1 › selects a real mission and keeps locked worlds previewable 
+  9 skipped
+  10 passed (14.8m)

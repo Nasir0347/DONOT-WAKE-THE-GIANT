@@ -10,13 +10,31 @@
     <title>Don't Wake the Giant</title>
   </head>
   <body>
-    <main id="game">
+    <main id="game" tabindex="-1" aria-label="Don’t Wake the Giant">
       <div id="scene"></div>
       <div id="interface">
         <section class="boot">
-          <span>THE FORGOTTEN TEMPLE</span>
+          <svg
+            class="boot-mark"
+            viewBox="0 0 48 48"
+            width="48"
+            height="48"
+            aria-hidden="true"
+          >
+            <circle cx="24" cy="24" r="19" fill="#ffbe44" />
+            <ellipse cx="19" cy="22" rx="3" ry="5" fill="#251344" />
+            <ellipse cx="30" cy="22" rx="3" ry="5" fill="#251344" />
+            <path
+              d="M19 31q5 5 11 0"
+              fill="none"
+              stroke="#251344"
+              stroke-width="2"
+              stroke-linecap="round"
+            />
+          </svg>
           <h1>DON’T WAKE<br />THE GIANT</h1>
           <p role="status">Preparing the chamber…</p>
+          <progress aria-label="Loading game"></progress>
         </section>
       </div>
     </main>

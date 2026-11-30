@@ -1,23 +1,22 @@
-# Performance report
+# Production performance
 
-The standalone package contains 643,924 uncompressed bytes and compresses to 174,690 bytes as a ZIP. Its JavaScript is 626 kB raw and 164 kB gzip. Exact package sizes and hashes are in the release manifest.
+The renderer shares geometry and materials, instances the floor, batches static architecture, pools bounded effects and disposes replaced level assets. Auto quality can reduce resolution. High quality enables real-time directional shadows. Four mode thumbnails are loaded when the mode cards are shown.
 
-The renderer shares geometry and materials, instances the floor, batches static architecture by material, pools bounded particles and disposes replaced assets. Same-chamber restarts reuse their scene. Auto quality lowers resolution based on render cost and High enables real-time directional shadows.
+## Render samples on the Windows test host
 
-## Chromium software-rendered observations
+Chrome used SwiftShader and loopback HTTP while the media and visual review jobs were also running. These deliberately conservative measurements include shader startup and do not characterize physical device graphics performance.
 
-The following are short first-chamber samples on this host using forced SwiftShader. They include startup stalls and do not establish physical GPU performance.
+| Measurement                            | Desktop 1366 × 768 | Phone emulation 390 × 844 |
+| -------------------------------------- | -----------------: | ------------------------: |
+| First contentful paint                 |             1.85 s |                    0.36 s |
+| First rendered playable chamber        |             6.02 s |                    3.99 s |
+| Initial HTTP transfer                  |      675,950 bytes |             675,950 bytes |
+| Early observed FPS                     |               0.80 |                      3.23 |
+| Frames in early sample                 |                  7 |                        24 |
+| P95 frame time, including stalls       |         4,007.9 ms |                1,264.5 ms |
+| Draw calls                             |                222 |                       219 |
+| Triangles                              |             83,580 |                    83,418 |
+| Restart cycles tested                  |                 50 |                         5 |
+| Geometries / textures before and after |             21 / 5 |                    21 / 5 |
 
-| Measurement                                                   | 1366 × 768 | 390 × 844 touch emulation |
-| ------------------------------------------------------------- | ---------: | ------------------------: |
-| First paint                                                   |     3.68 s |                    2.95 s |
-| Frames sampled                                                |          9 |                        30 |
-| Average FPS                                                   |       1.16 |                      4.29 |
-| Median frame time                                             |   299.7 ms |                  116.6 ms |
-| P95 frame time                                                |  3585.2 ms |                 1065.0 ms |
-| Draw calls                                                    |        186 |                       174 |
-| Triangles                                                     |     66,102 |                    65,142 |
-| Long tasks before restarts                                    |          1 |                         2 |
-| Renderer geometries / textures before and after five restarts |     16 / 3 |                    16 / 3 |
-
-Reproduce this sample with `node scripts/profile.mjs` while the production preview server is running. Raw values are in `docs/render-current.json`. Earlier capture-session measurements are in `docs/render-desktop.json` and `docs/render-portrait.json`. The 60 FPS desktop and 30 FPS mobile targets require testing on physical hardware.
+The desktop sample missed the 2–5 second playable target. Physical hardware is needed to measure the 60 FPS desktop and 30 FPS lower-end targets. Raw measurements are in `release/performance-samples.json`. The release manifest records ZIP sizes and file counts separately from HTTP transfer size.

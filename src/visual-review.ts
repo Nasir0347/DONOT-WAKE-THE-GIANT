@@ -47,7 +47,18 @@ function guideThroughChamber(sim: Simulation) {
 export function installVisualReview(hooks: Hooks) {
   Object.assign(window, {
     giantVisualReview(view: string) {
+      if (/^world-[0-9]$/.test(view)) {
+        hooks.load(campaign[Number(view.at(-1)) * 10]);
+        return;
+      }
       switch (view) {
+        case "training":
+          hooks.load(campaign[4]);
+          break;
+        case "push":
+          hooks.load(campaign[4]);
+          Object.assign(hooks.current().player, { x: 2, z: 4 });
+          break;
         case "tutorial":
           hooks.load(campaign[0]);
           break;
@@ -73,7 +84,13 @@ export function installVisualReview(hooks: Hooks) {
             if (!near) throw Error("No open chase position");
             Object.assign(sim.player, near);
           }
-          sim.sound(guardian.pos, view === "chase" ? 100 : 42, 13);
+          sim.sound(
+            view === "chase"
+              ? guardian.pos
+              : { x: guardian.pos.x, z: guardian.pos.z + 1.7 },
+            view === "chase" ? 100 : 42,
+            13,
+          );
           for (let step = 0; step < (view === "chase" ? 45 : 3); step++)
             sim.update(1 / 60, idle);
           break;

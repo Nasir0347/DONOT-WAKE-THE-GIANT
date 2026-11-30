@@ -31,3 +31,22 @@ The joystick scales from 104 to 180 CSS pixels and scales its drag response with
 - The standalone release rendered a chamber from each of the 10 worlds in Chromium. The development browser verified that a second failure on the same lava hazard offers a hint and that the player can choose to open it.
 
 Phone and tablet layouts were tested with emulation. [Browser test log](docs/campaign-upgrade-browser.log)
+
+## CrazyGames production pass
+
+- TypeScript, lint, and all 22 Vitest cases passed. The campaign simulation completed 100/100 chambers, exercised both routes in each, and validated 360 challenge layouts.
+- All 11 Chromium and two applicable WebKit browser cases passed across the original run and targeted reruns. The original concurrent run had three failures. Frame-synchronized keyboard input resolved the missed pickup, a viewport-local assertion resolved the resize check, and waiting for a rendered preview passed the locked-world test.
+- Edge opened with denied browser storage, paused and resumed, and returned to play after a real test WebGL context loss. Chrome performed 50 desktop and five touch-emulation restarts with stable geometry and texture counts.
+- The visual kit includes 20 screens in each of four layouts and ten world captures. FFmpeg decoded both 17-second H.264 previews. Both are silent and start on their selected cover.
+- Official Portal Preview, real devices and player engagement measurements remain open.
+
+See the [main browser run](docs/submission-browser.log), [opening route and resize reruns](docs/submission-browser-rerun.log), [mission rerun](docs/submission-browser-missions.log) and [Firefox startup check](docs/submission-browser-firefox.log).
+
+## Desktop and handheld controls with native HD media
+
+- The Chromium and WebKit regression passed 13 cases, with nine Chromium-only cases skipped in WebKit. Vitest passed 22 cases, including 100 campaign completions and both routes per level. The real iframe matrix covered 26 sizes.
+- The dedicated input audit verifies the actual key bindings, focus handoff, device-specific UI, simultaneous touch input, and button icons. The build gives feedback when Jump or Echo is unavailable in the current level.
+- Both output videos decoded at native gameplay dimensions, 24 FPS and 17 seconds with no audio track. Their opening frames match the new covers and their game frames show real collection and completion from the simulation.
+- Physical handset QA and official CrazyGames Portal Preview still require account and device access.
+
+[Input audit](docs/hd-control-audit.log) · [Full browser run](docs/hd-release-browser.log) · [Final build checks](docs/hd-final-smoke.log) · [Cover artwork prompts](docs/cover-art-prompts.md)

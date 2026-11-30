@@ -1,27 +1,42 @@
 # Don’t Wake the Giant
 
-**Short description**  
-Steal magical treasure, stay quiet, and escape before an ancient giant wakes up.
+**Short description**
 
-**Long description**  
-A little orb named Glim has found ten ancient worlds full of stolen light. Slip through quiet temple halls and glass caverns, gather golden crystals and make for the exit. Sprint too loudly or break a brittle tile and the stone guardian will listen. Hide in a lit alcove or use an echo stone to send it across the chamber.
+Sneak through ancient chambers, collect crystals and escape before the guardian catches Glim.
 
-Explore 100 campaign chambers, unlock Glim skins and set personal records in Endless Escape and Daily Chamber. Giant Rush starts with an awake guardian and saves the next checkpoint when you escape.
+**Description**
 
-**Controls**  
-WASD or arrows to move, Shift to sprint, C to sneak, Space to jump, E to hide or push, Q for echo stones, Escape or P to pause and R to restart. Touch uses a joystick and context buttons.
+Glim is a little orb on a big heist. Gather blue crystals to open the portal, then decide whether to take the quiet route or risk a noisy shortcut for bonus treasure. Glass can give you away. If the guardian hears you, stay out of its search light and take cover.
 
-**Categories and devices**  
-Stealth, puzzle, adventure and arcade. WebGL 2 browsers on desktop and mobile, in portrait and landscape.
+Explore 100 chambers across 10 worlds with icy floors, echoing caverns and timed traps. Unlock cosmetic skins and chase personal records in Endless Escape, Daily Chamber and Giant Rush.
 
-**Content and asset ownership**  
-Family-friendly fantasy pursuit. Glim, guardians, level layouts, art and audio are original procedural game content.
+**How to play**
 
-**Stack**  
-Three.js under MIT, TypeScript, Vite, WebGL 2, Web Audio and CrazyGames SDK v3 for the platform builds.
+Collect the blue crystals and reach the portal quietly. Teal markers lead toward cover. Gold marks the risky route and bonus crystals.
 
-**Publisher**  
-Developer or studio name and support contact to be supplied by the account holder.
+**Desktop controls**
 
-**Privacy**  
-Local progress and personal records. CrazyGames builds can sync saves through the official SDK. Full Launch can request platform ads.
+- WASD or arrow keys to move
+- Hold Shift to sprint or C to sneak
+- Space to jump when available
+- E to hide, leave cover or push a nearby crate
+- Q for the echo decoy when available
+- P to pause or resume
+- H to open or close the controls guide
+- R to restart the current chamber
+
+**Phone and tablet controls**
+
+Drag the joystick to move. Hold Run to sprint and release it to walk. Jump, Hide, Push and Echo appear where available. In Pause → Settings, adjust joystick size, sensitivity, side or floating mode.
+
+**Suggested portal selections**
+
+English. Adventure, Puzzle or Stealth where available. Desktop, mobile and tablet. Landscape and portrait. Single-player. WebGL 2 and HTML5.
+
+**Publisher details**
+
+Enter the publisher name and support contact that you want shown under your Developer Portal account.
+
+**Assets and data**
+
+Original procedural characters, levels, visuals and audio. Three.js under MIT. Progress uses browser storage and may sync through the CrazyGames SDK. The Full Launch build can request platform ads.

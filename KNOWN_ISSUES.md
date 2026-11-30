@@ -1,6 +1,7 @@
 # Known limitations
 
-- The campaign uses seeded layouts and shared mechanics. Permanent quiet routes can bypass timed and resonance surfaces.
-- Performance on real phones, tablets and 4 GB Chromebooks and behavior in official CrazyGames Preview remain unverified.
-- High quality enables real-time directional shadows. Low and medium use procedural soft shadows. The renderer uses emissive glows without a fullscreen bloom pass.
-- The release reports identify any missing gates or verification.
+- Real CrazyGames Preview and device QA remain open, including iOS, Android, tablets, the CrazyGames app and a 4 GB Chromebook. Local SDK checks use a mock.
+- Rendering performance varies with hardware and quality. The desktop SwiftShader sample missed the startup target while other QA was running. No physical FPS guarantee was measured.
+- The campaign uses shared geometry and seeded layouts. The quiet route can bypass certain timed and resonance surfaces. Some skins still share the same silhouette, and the guardian keeps the original rig.
+- The screenshot fixtures for chase, results and later worlds run in a separate production-mode QA build. Normal gameplay control testing is covered by the production browser cases.
+- Platform acceptance and engagement are decisions and measurements made in the Developer Portal after submission.

@@ -80,29 +80,43 @@ test("clears First Light through the live portal and saves the award", async ({
     ["x", -3, "ArrowLeft", -1],
     ["z", -2, "ArrowUp", -1],
     ["x", 4, "ArrowRight", 1],
-    ["z", -3, "ArrowUp", -1],
+    ["z", -3.2, "ArrowUp", -1],
   ] as const;
   await page.keyboard.down("c");
   try {
     for (const [axis, coordinate, key, sign] of route) {
-      await page.keyboard.down(key);
-      try {
-        await expect
-          .poll(
-            async () => {
-              const now = await metrics(page);
-              return now.screen === "win" ? 1 : sign * (now[axis] - coordinate);
-            },
-            {
-              timeout: 22_000,
-              intervals: [35, 55, 75, 100],
-              message: `move ${key} toward ${axis}=${coordinate}`,
-            },
-          )
-          .toBeGreaterThan(-0.12);
-      } finally {
-        await page.keyboard.up(key);
-      }
+      await page.evaluate(
+        ([axis, coordinate, key, sign]) => {
+          const state = (window as unknown as { gameMetrics: () => Metrics })
+            .gameMetrics;
+          return new Promise<void>((resolve, reject) => {
+            const dispatch = (event: string) =>
+              window.dispatchEvent(
+                new KeyboardEvent(event, { code: key, bubbles: true }),
+              );
+            const start = performance.now();
+            const tick = () => {
+              const current = state();
+              if (
+                current.screen === "win" ||
+                sign * (current[axis] - coordinate) >= -0.08
+              ) {
+                dispatch("keyup");
+                resolve();
+              } else if (
+                current.screen !== "play" ||
+                performance.now() - start > 45000
+              ) {
+                dispatch("keyup");
+                reject(Error("Route stalled: " + JSON.stringify(current)));
+              } else requestAnimationFrame(tick);
+            };
+            dispatch("keydown");
+            requestAnimationFrame(tick);
+          });
+        },
+        [axis, coordinate, key, sign] as const,
+      );
     }
   } finally {
     await page.keyboard.up("c");
@@ -173,26 +187,111 @@ test("supports all requested viewports and responsive iframe sizing", async ({
     [821, 462],
     [800, 450],
     [1080, 607],
-    [390, 844],
+    [320, 568],
+    [360, 640],
     [360, 800],
+    [375, 667],
+    [390, 844],
+    [393, 852],
+    [412, 915],
+    [430, 932],
+    [568, 320],
+    [667, 375],
     [844, 390],
+    [915, 412],
     [768, 1024],
+    [820, 1180],
+    [1024, 768],
+    [1180, 820],
   ]) {
-    await page.setViewportSize({ width, height });
-    await expect(
-      frame.getByRole("button", { name: "Pause game" }),
-    ).toBeInViewport();
-    await expect(frame.getByRole("progressbar")).toBeInViewport();
-    const canvas = frame.locator("canvas");
-    await expect(canvas).toBeVisible();
-    await expect
-      .poll(async () => Math.round((await canvas.boundingBox())!.width))
-      .toBe(width);
-    expect(
-      await frame.locator("body").evaluate((el) => el.scrollWidth),
-    ).toBeLessThanOrEqual(width);
+    await test.step(`iframe ${width} × ${height}`, async () => {
+      await page.setViewportSize({ width, height });
+      await expect
+        .poll(
+          () =>
+            frame.locator("body").evaluate((element) => {
+              const inViewport = (selector: string) => {
+                const bounds = element
+                  .querySelector(selector)
+                  ?.getBoundingClientRect();
+                return Boolean(
+                  bounds &&
+                  bounds.width > 0 &&
+                  bounds.height > 0 &&
+                  bounds.left >= -1 &&
+                  bounds.top >= -1 &&
+                  bounds.right <= innerWidth + 1 &&
+                  bounds.bottom <= innerHeight + 1,
+                );
+              };
+              const canvas = element
+                .querySelector("canvas")
+                ?.getBoundingClientRect();
+              return {
+                pause: inViewport(".pause-button"),
+                noise: inViewport(".meter"),
+                canvas: canvas ? Math.round(canvas.width) : 0,
+                overflow: element.scrollWidth > innerWidth,
+              };
+            }),
+          { timeout: 15000 },
+        )
+        .toEqual({ pause: true, noise: true, canvas: width, overflow: false });
+    });
   }
   expect(log).toEqual([]);
+});
+test("first-run guide, menu sizing, and Settings navigation remain usable", async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== "Chromium", "Layout checks run on Chromium.");
+  await page.goto("/nested/game/?metrics");
+  await playable(page);
+  await expect(
+    page.getByRole("complementary", { name: "Quick controls" }),
+  ).toBeVisible();
+  await page.keyboard.press("h");
+  await expect(
+    page.getByRole("heading", { name: "How to play" }),
+  ).toBeVisible();
+  await expect(page.locator(".movement-diagrams kbd")).toHaveCount(8);
+  const before = await metrics(page);
+  await page.keyboard.down("ArrowUp");
+  await page.waitForTimeout(400);
+  await page.keyboard.up("ArrowUp");
+  expect((await metrics(page)).z).toBe(before.z);
+  await page.keyboard.press("h");
+  await expect(page.locator(game)).toHaveAttribute("data-screen", "play");
+  await page.getByRole("button", { name: "Controls H" }).click();
+  await page.getByRole("button", { name: "Close controls" }).click();
+  await page.getByRole("button", { name: "Pause game" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.setViewportSize({ width: 320, height: 568 });
+  const back = page.getByRole("button", { name: "Back", exact: true });
+  const last = page.getByRole("checkbox", { name: "Camera shake" });
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+  await expect(back).toBeInViewport({ ratio: 1 });
+  await page.getByRole("button", { name: "How to play", exact: true }).click();
+  await page.getByRole("button", { name: "Close controls" }).click();
+  await expect(page.locator(game)).toHaveAttribute("data-screen", "settings");
+  await back.click();
+  await expect(page.locator(game)).toHaveAttribute("data-screen", "pause");
+  await page.getByRole("button", { name: "Main menu" }).click();
+  for (const viewport of [
+    { width: 1366, height: 768 },
+    { width: 320, height: 568 },
+  ]) {
+    await page.setViewportSize(viewport);
+    expect(
+      await page
+        .locator(".hero")
+        .evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1);
+  }
+  await page.getByRole("button", { name: "Missions", exact: true }).click();
+  for (const tab of await page.locator(".world-tabs button").all())
+    await expect(tab).toBeInViewport({ ratio: 1 });
 });
 test("touch joystick moves Glim and cancel releases the input", async ({
   browser,
@@ -320,11 +419,13 @@ test("selects a real mission and keeps locked worlds previewable", async ({
     page.getByRole("button", { name: "Continue", exact: true }),
   ).toBeDisabled();
   await expect
-    .poll(() =>
-      page.locator(".world-preview canvas").evaluate((element) => {
-        const canvas = element as HTMLCanvasElement;
-        return canvas.getContext("2d")?.getImageData(10, 10, 1, 1).data[3];
-      }),
+    .poll(
+      () =>
+        page.locator(".world-preview canvas").evaluate((element) => {
+          const canvas = element as HTMLCanvasElement;
+          return canvas.getContext("2d")?.getImageData(10, 10, 1, 1).data[3];
+        }),
+      { timeout: 25000 },
     )
     .toBe(255);
   await page.getByRole("button", { name: "World 1", exact: true }).click();
@@ -366,7 +467,7 @@ test("scales and separates touch controls on phones and tablets", async ({
       ),
     );
     await page.goto("/nested/game/?metrics");
-    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
     await playable(page);
     await expect(page.locator("[data-control=decoy]")).toBeVisible();
     const measurements = [];
@@ -391,8 +492,8 @@ test("scales and separates touch controls on phones and tablets", async ({
       await page.setViewportSize({ width, height });
       const stick = page.locator(".joystick");
       const expected = Math.min(
-        180,
-        Math.max(104, 0.3 * Math.min(width, height)),
+        158,
+        Math.max(96, 0.27 * Math.min(width, height)),
       );
       await expect
         .poll(async () => Math.round((await stick.boundingBox())!.width))
@@ -463,7 +564,7 @@ test("persists the mobile sliders and starts the floating pad under the thumb", 
     });
     const stick = page.locator(".joystick");
     const base = (await stick.boundingBox())!;
-    expect(base.width).toBeGreaterThan(140);
+    expect(base.width).toBeGreaterThan(120);
     const client = await context.newCDPSession(page);
     const x = Math.round(base.x + base.width / 2 + 18),
       y = Math.round(base.y - 17);

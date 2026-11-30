@@ -14,7 +14,7 @@ export class Audio {
   constructor(public settings: Settings) {}
   unlock() {
     if (this.ctx) {
-      if (this.ctx.state === "suspended")
+      if (this.ctx.state !== "running" && this.ctx.state !== "closed")
         void this.ctx.resume().catch(() => {});
       return;
     }

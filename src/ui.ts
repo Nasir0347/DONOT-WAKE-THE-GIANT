@@ -1,9 +1,11 @@
+import { bindings, movementLabels } from "./controls";
 import {
   campaign,
   dailySeed,
   distance,
   themes,
   worldFeature,
+  type Level,
   type Mode,
 } from "./levels";
 import { medalDetails, skins, unlocked, type Save } from "./save";
@@ -34,12 +36,40 @@ const paths: Record<string, string> = {
   lock: '<rect x="6" y="10" width="12" height="10" rx="2"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/>',
   arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
   restart: '<path d="M4 11a8 8 0 1 1 1.9 6M4 4v7h7"/>',
+  keyboard:
+    '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h1m4 0h1m4 0h2M6 14h1m4 0h7"/>',
+  wardrobe: '<path d="m8 3 4 3 4-3 6 5-3 4-3-2v11H8V10l-3 2-3-4z"/>',
+  video:
+    '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/>',
+  check: '<path d="m4 12 5 5L20 6"/>',
+  close: '<path d="m6 6 12 12m0-12L6 18"/>',
+  crate:
+    '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="m4 4 16 16M4 20 20 4"/>',
   expand: '<path d="M4 9V4h5m6 0h5v5m0 6v5h-5M4 15v5h5"/>',
 };
 export const icon = (name: string) =>
   `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] ?? paths.spark}</svg>`;
+const actionIcons: Record<string, string> = {
+  continue: "play",
+  pause: "pause",
+  resume: "play",
+  worlds: "compass",
+  modes: "door",
+  shop: "wardrobe",
+  settings: "cog",
+  controls: "keyboard",
+  "close-controls": "close",
+  credits: "info",
+  home: "home",
+  restart: "restart",
+  "mission-play": "arrow",
+  "daily-play": "play",
+  next: "arrow",
+  reward: "video",
+  reload: "restart",
+};
 const btn = (action: string, label: string, kind = "", disabled = false) =>
-  `<button class="btn ${kind}" data-action="${action}" ${disabled ? "disabled" : ""}>${label}</button>`;
+  `<button class="btn ${kind}" data-action="${action}" ${disabled ? "disabled" : ""}>${label.includes("<svg") ? "" : icon(actionIcons[action] ?? "spark")}${label}</button>`;
 export const modeInfo: Record<
   Mode,
   { title: string; description: string; unlock: number; icon: string }
@@ -74,6 +104,7 @@ export type Screen =
   | "home"
   | "pause"
   | "settings"
+  | "controls"
   | "worlds"
   | "levels"
   | "shop"
@@ -102,11 +133,41 @@ export type View = {
 };
 const worldColor = (i: number) =>
   "#" + themes[i][3].toString(16).padStart(6, "0");
-function wrap(title: string, label: string, body: string, back = "home") {
-  return `<section class="panel" aria-label="${title}"><div class="panel-top"><button class="icon-button" data-action="${back}" aria-label="Back">${icon("back")}</button><span class="eyebrow">${label}</span><button class="icon-button" data-action="home" aria-label="Home">${icon("home")}</button></div><h2>${title}</h2>${body}</section>`;
+function wrap(
+  title: string,
+  label: string,
+  body: string,
+  back = "home",
+  panelClass = "",
+) {
+  return `<section class="panel ${panelClass}" aria-label="${title}"><div class="panel-top"><button class="icon-button" data-action="${back}" aria-label="Back">${icon("back")}</button><span class="eyebrow">${label}</span><button class="icon-button" data-action="home" aria-label="Home">${icon("home")}</button></div><h2>${title}</h2>${body}</section>`;
 }
 const logo = (large = false) =>
   `<div class="wordmark ${large ? "wordmark-large" : ""}">${large ? `<i class="crown">${icon("crown")}</i>` : ""}<span>DON’T WAKE</span><strong>THE GIANT</strong></div>`;
+const movementDiagram = () =>
+  `<div class="movement-diagrams" aria-hidden="true">${Object.values(
+    movementLabels,
+  )
+    .map(
+      ([up, left, down, right]) =>
+        `<div><kbd>${up}</kbd><kbd>${left}</kbd><kbd>${down}</kbd><kbd>${right}</kbd></div>`,
+    )
+    .join("")}</div>`;
+const keyboardGuide = (level: Level, diagram = false) =>
+  `${diagram ? movementDiagram() : ""}<dl class="keyboard-guide" aria-label="Keyboard shortcuts"><div><dt><kbd>${movementLabels.primary.join("")} / Arrows</kbd></dt><dd>Move</dd></div>${Object.values(
+    bindings,
+  )
+    .filter((binding) => binding.label)
+    .map(({ keys, label }) => {
+      const text =
+        keys === bindings.jump.keys && !level.jump
+          ? "Jump · L3+"
+          : keys === bindings.echo.keys && !level.decoys
+            ? "Echo · later"
+            : label;
+      return `<div><dt><kbd>${keys}</kbd></dt><dd>${text}</dd></div>`;
+    })
+    .join("")}</dl>`;
 export class UI {
   last = new Map<string, string>();
   hud = false;
@@ -139,13 +200,18 @@ export class UI {
         <button class="icon-button pause-button" data-action="pause" aria-label="Pause game">${icon("pause")}</button>
       <div class="guardian-status hud-pill" role="status">${icon("eye")}<span data-value="guardian">Guardian sleeping</span>${l.decoys ? '<span class="decoy-count" data-value="decoys"></span>' : ""}<span class="bonus-count" data-value="bonus" hidden></span></div>
       </header>
-      <div class="hint hud-pill" role="status">${icon("star")}<div><strong data-value="hint-title"></strong><small data-value="hint"></small></div></div>
-      <div class="touch"><div class="stick-zone"><div class="joystick" aria-label="Movement joystick"><i>▲</i><b>◀</b><span></span><b>▶</b><i>▼</i></div></div><div class="touch-actions">
+      ${!v.touch && l.n === 1 && l.mode === "story" && !save.intro ? `<aside class="opening-controls hud-pill" aria-label="Quick controls">${keyboardGuide(l)}</aside>` : ""}
+      ${v.touch ? "" : `<button class="btn controls-toggle" data-action="controls" aria-keyshortcuts="H">${icon("keyboard")}Controls <kbd>H</kbd></button>`}<div class="hint hud-pill" role="status">${icon("star")}<div><strong data-value="hint-title"></strong><small data-value="hint"></small></div></div>
+      ${
+        v.touch
+          ? `<div class="touch"><div class="stick-zone"><div class="joystick" aria-label="Movement joystick"><i>▲</i><b>◀</b><span></span><b>▶</b><i>▼</i></div></div><div class="touch-actions">
         <button data-control="sprint" aria-label="Hold to sprint">${icon("run")}<span>Run</span></button>
-        <button data-control="interact" aria-label="Interact" hidden>${icon("hide")}<span>Hide</span></button>
+        <button data-control="interact" aria-label="Hide" hidden>${icon("hide")}<span>Hide</span></button>
         ${l.jump ? `<button data-control="jump" aria-label="Jump">${icon("jump")}<span>Jump</span></button>` : ""}
         ${l.decoys ? `<button data-control="decoy" aria-label="Decoy">${icon("spark")}<span>Echo</span></button>` : ""}
-      </div></div><div class="toast" aria-live="polite"></div>`;
+      </div></div>`
+          : ""
+      }<div class="toast" aria-live="polite"></div>`;
       this.tick(v);
       return;
     }
@@ -154,7 +220,7 @@ export class UI {
       contents = `<div class="home-top"><div class="hud-pill currency">${icon("gem")}<strong>${save.coins}</strong><span>Shards</span></div><button class="icon-button trophy-button" data-action="achievements" aria-label="Achievements">${icon("trophy")}</button></div>
       <section class="hero" aria-label="Main menu">
         ${logo(true)}<p class="tagline">One Wrong Move. It’s Awake.</p>
-        ${btn("continue", `${icon("play")} <span>Play</span>`, "gold play-button")}
+        ${btn("continue", `${icon("play")} <span>${save.intro ? "Continue" : "Play"}</span>`, "gold play-button")}
         <div class="hero-links">${btn("worlds", "Missions")}${btn("modes", '<span>Modes</span><span class="sr-only">Game modes</span>').replace('data-action="modes"', 'aria-label="Game modes" data-action="modes"')}${btn("shop", "Skins").replace('data-action="shop"', 'aria-label="Glim skins" data-action="shop"')}</div>
         <div class="hero-settings">${btn("settings", icon("cog") + " Settings")}${btn("credits", icon("info") + " Credits")}</div>
       </section>`;
@@ -163,8 +229,15 @@ export class UI {
       contents = wrap(
         "Chamber paused",
         "TAKE A BREATH",
-        `<p class="lead">${l.name} · ${themes[l.world][0]}</p><div class="menu-actions">${btn("resume", "Resume", "primary")}${btn("restart", "Restart chamber")}${btn("settings", "Settings")}${btn("worlds", "Worlds")}${btn("home", "Main menu")}</div>`,
+        `<p class="lead">${l.name} · ${themes[l.world][0]}</p><div class="menu-actions">${btn("resume", "Resume", "primary gold")}${btn("restart", "Restart chamber")}${btn("controls", "How to play")}${btn("settings", "Settings")}${btn("worlds", "Worlds")}${btn("home", "Main menu")}</div>`,
         "resume",
+      );
+    if (screen === "controls")
+      contents = wrap(
+        "How to play",
+        l.name,
+        `<p class="lead">Collect the blue crystals and reach the portal quietly.</p><div class="controls-reference">${v.touch ? `<p><strong>Drag the joystick</strong> to move. Hold <strong>Run</strong> to sprint and release it to walk. Tap <strong>Jump</strong>, <strong>Hide</strong>, <strong>Push</strong> or <strong>Echo</strong> when available. Use <strong>Pause</strong> to adjust the joystick or restart.</p>` : keyboardGuide(l, true)}</div><p>Teal markers lead to cover. Gold marks the risky shortcut and its bonus crystals.</p><div class="menu-actions">${btn("close-controls", "Close controls", "primary")}</div>`,
+        "close-controls",
       );
     if (screen === "worlds" || screen === "levels") {
       const first = v.world * 10 + 1;
@@ -173,13 +246,13 @@ export class UI {
       const cleared = missions.filter((level) => save.stars[level.n]).length;
       contents = `<section class="adventure panel" aria-label="Adventure">
         <div class="panel-top"><button class="icon-button" data-action="home" aria-label="Back">${icon("back")}</button><div><h2>Adventure</h2><p>Choose your mission</p></div><button class="icon-button" data-action="home" aria-label="Home">${icon("home")}</button></div>
-        <nav class="world-tabs" aria-label="Worlds">${themes.map((theme, i) => `<button class="btn ${v.world === i ? "gold" : ""}" data-action="world:${i}" aria-current="${v.world === i}" title="${theme[0]}">World ${i + 1}</button>`).join("")}</nav>
+        <nav class="world-tabs" aria-label="Worlds">${themes.map((theme, i) => `<button class="btn ${v.world === i ? "gold" : ""}" data-action="world:${i}" aria-current="${v.world === i}" aria-label="World ${i + 1}" title="${theme[0]}">${icon("compass")}<span><span class="world-tab-prefix">World </span>${i + 1}</span></button>`).join("")}</nav>
         <div class="adventure-body"><figure class="world-preview" style="--world:${worldColor(v.world)}"><canvas data-scene-preview="world" width="480" height="288" aria-hidden="true"></canvas><figcaption><b>${themes[v.world][0]}</b><span>${icon("star")} ${cleared}/10 cleared</span></figcaption></figure>
         <div class="levels">${missions
           .map((level, i) => {
             const locked = level.n > available,
               earned = save.stars[level.n] ?? 0;
-            return `<button class="mission-tile ${level.n === v.mission ? "selected" : ""}" data-action="select:${level.n}" aria-pressed="${level.n === v.mission}" title="${level.name}" aria-label="Level ${level.n}, ${level.name}, ${locked ? "locked" : earned ? earned + " stars" : "available"}" ${locked ? "disabled" : ""}><strong>${i + 1}</strong><span>${locked ? icon("lock") : earned ? "★".repeat(earned) : icon("play")}</span></button>`;
+            return `<button class="mission-tile ${level.n === v.mission ? "selected" : ""}" data-action="select:${level.n}" aria-pressed="${level.n === v.mission}" title="${level.name}" aria-label="Level ${level.n}, ${level.name}, ${locked ? "locked" : earned ? earned + " stars" : "available"}" ${locked ? "disabled" : ""}><strong>${i + 1}</strong><span>${locked ? icon("lock") : earned ? `${icon("star")}${earned}` : icon("play")}</span></button>`;
           })
           .join("")}</div></div>
         <div class="adventure-footer">${btn("mission-play", "Continue " + icon("arrow"), "primary", v.mission < first || v.mission >= first + 10 || v.mission > available)}</div></section>`;
@@ -191,7 +264,7 @@ export class UI {
         `<div class="cards">${Object.entries(modeInfo)
           .map(
             ([id, m]) =>
-              `<button class="world-card" data-action="mode:${id}" ${unlocked(save) < m.unlock ? "disabled" : ""}>${icon(m.icon)}<span><b>${m.title}</b><small>${m.description}</small>${unlocked(save) < m.unlock ? `<small>Clear Chamber ${m.unlock - 1} to unlock</small>` : id === "endless" ? `<small>Best ${save.endless.points} pts · ${save.endless.time}s · ${save.endless.distance}m</small>` : id === "rush" ? `<small>Checkpoint ${save.rush}</small>` : ""}</span>${icon(unlocked(save) < m.unlock ? "lock" : "arrow")}</button>`,
+              `<button class="world-card mode-card mode-${id}" data-action="mode:${id}" ${unlocked(save) < m.unlock ? "disabled" : ""}>${icon(m.icon)}<span><b>${m.title}</b><small>${m.description}</small>${unlocked(save) < m.unlock ? `<small>Clear Chamber ${m.unlock - 1} to unlock</small>` : id === "endless" ? `<small>Best ${save.endless.points} pts · ${save.endless.time}s · ${save.endless.distance}m</small>` : id === "rush" ? `<small>Checkpoint ${save.rush}</small>` : ""}</span>${icon(unlocked(save) < m.unlock ? "lock" : "arrow")}</button>`,
           )
           .join("")}</div>`,
       );
@@ -224,8 +297,9 @@ export class UI {
       contents = wrap(
         "Settings",
         "MAKE IT YOURS",
-        `<div class="settings">${check("mute", "Mute all audio", s.mute, "mute")}${slider("music", "Music", s.music)}${slider("effects", "Effects", s.effects)}<label><span>${icon("eye")} Graphics quality</span><select data-setting="quality">${["auto", "low", "medium", "high"].map((x) => `<option ${x === s.quality ? "selected" : ""} value="${x}">${x[0].toUpperCase() + x.slice(1)}</option>`).join("")}</select></label>${check("reduced", "Reduced motion", s.reduced)}${check("shake", "Camera shake", s.shake)}${check("left", "Right-side touch joystick", s.left)}${slider("stickSize", "Joystick size", s.stickSize, 80, 120)}${slider("stickSensitivity", "Joystick sensitivity", s.stickSensitivity, 60, 150)}${check("floatingStick", "Floating joystick", s.floatingStick)}</div>`,
+        `<div class="settings"><h3>Audio</h3>${check("mute", "Mute all audio", s.mute, "mute")}${slider("music", "Music", s.music)}${slider("effects", "Effects", s.effects)}<h3>Graphics and accessibility</h3><label><span>${icon("eye")} Graphics quality</span><select data-setting="quality">${["auto", "low", "medium", "high"].map((x) => `<option ${x === s.quality ? "selected" : ""} value="${x}">${x[0].toUpperCase() + x.slice(1)}</option>`).join("")}</select></label>${check("reduced", "Reduced motion", s.reduced)}${check("shake", "Camera shake", s.shake)}<h3>Controls</h3>${btn("controls", "How to play")}${v.touch ? `${check("left", "Right-side touch joystick", s.left)}${slider("stickSize", "Joystick size", s.stickSize, 80, 120)}${slider("stickSensitivity", "Joystick sensitivity", s.stickSensitivity, 60, 150)}${check("floatingStick", "Floating joystick", s.floatingStick)}` : ""}</div>`,
         "return",
+        "settings-panel",
       );
     }
     if (screen === "shop") {
@@ -233,8 +307,8 @@ export class UI {
       contents = wrap(
         "Glim skins",
         `${save.coins} SHARDS`,
-        `<div class="skin-preview" aria-live="polite" style="--world:#${preview.color.toString(16).padStart(6, "0")}"><canvas data-scene-preview="skin" width="200" height="132" aria-hidden="true"></canvas><strong>${preview.name}</strong></div>
-        <div class="cards">${skins.map((skin, i) => `<div class="skin-card world-card" style="--world:#${skin.color.toString(16).padStart(6, "0")}"><i class="skin-orb"></i><div><b>${skin.name}</b><div class="skin-actions"><button class="btn plain" data-action="preview:${i}" aria-label="Preview ${skin.name}">Preview</button><button class="btn" data-action="skin:${i}" aria-label="${i === save.skin ? skin.name + " Equipped" : (save.owned.includes(i) ? "Equip " : "Buy ") + skin.name}" ${i === save.skin || (!save.owned.includes(i) && save.coins < skin.cost) ? "disabled" : ""}>${i === save.skin ? "Equipped" : save.owned.includes(i) ? "Equip" : skin.cost + " shards"}</button></div></div></div>`).join("")}</div>`,
+        `<div class="skin-preview" aria-live="polite" style="--world:#${preview.color.toString(16).padStart(6, "0")}"><canvas data-scene-preview="skin" width="240" height="180" aria-hidden="true"></canvas><strong>${preview.name}</strong></div>
+        <div class="cards">${skins.map((skin, i) => `<div class="skin-card world-card" style="--world:#${skin.color.toString(16).padStart(6, "0")}"><i class="skin-orb"></i><div><b>${skin.name}</b><div class="skin-actions"><button class="btn plain" data-action="preview:${i}" aria-label="Preview ${skin.name}">${icon("eye")}Preview</button><button class="btn" data-action="skin:${i}" aria-label="${i === save.skin ? skin.name + " Equipped" : (save.owned.includes(i) ? "Equip " : "Buy ") + skin.name}" ${i === save.skin || (!save.owned.includes(i) && save.coins < skin.cost) ? "disabled" : ""}>${icon(save.owned.includes(i) ? "check" : "gem")}${i === save.skin ? "Equipped" : save.owned.includes(i) ? "Equip" : skin.cost + " shards"}</button></div></div></div>`).join("")}</div>`,
       );
     }
     if (screen === "achievements")
@@ -247,7 +321,7 @@ export class UI {
       contents = wrap(
         "Credits & privacy",
         "DON’T WAKE THE GIANT",
-        `<p class="lead">An original procedural fantasy adventure featuring Glim.</p><p>Art, characters and audio are generated by the game. The web build uses Three.js and Web Audio.</p><p>The game saves progress and preferences in browser storage. CrazyGames builds may sync saves through the CrazyGames SDK. The game has no external account, chat or global leaderboard.</p>`,
+        `<div class="credit-sections"><div><h3>The game</h3><p>Glim, the guardian, chamber art and audio are original and built procedurally. Rendering uses Three.js (MIT) and Web Audio.</p></div><div><h3>Progress and privacy</h3><p>Progress and preferences use browser storage. CrazyGames builds can sync saves through the platform SDK.</p></div></div>`,
       );
     if (screen === "win" || screen === "fail" || screen === "final") {
       const r = v.result;
@@ -280,8 +354,8 @@ export class UI {
    ${won && r ? `<div class="result-stars" aria-label="${r.stars} stars">${[0, 1, 2].map((i) => `<i class="${i < r.stars ? "earned" : ""}">${icon("star")}</i>`).join("")}</div><p class="star-rule">Escape · 65% quiet time · Peak under 55% and under 90s</p>` : ""}${row}
    ${endless ? `<p>Run ${Math.floor(v.total.time)}s · ${Math.floor(v.total.distance)}m · Best ${save.endless.points} points</p>` : ""}
    ${sim.awards.size ? `<p class="award-list">${[...sim.awards].join(" · ")}</p>` : ""}
-   ${!won && v.retryHint ? `<details class="retry-hint"><summary>Show a retry hint</summary><p>${v.retryHint}</p></details>` : ""}
-   <div class="menu-actions">${next ? btn("next", l.mode === "rush" ? "Next checkpoint" : l.mode === "story" ? "Next level" : "Next chamber", "primary") : ""}${btn("restart", won ? "Replay" : "Retry", won ? "" : "primary")}${won && v.reward ? btn("reward", "Watch ad for 15 bonus shards", "", v.ad) : ""}${btn("home", icon("home") + " Menu")}${v.ad ? '<p role="status">Waiting for advertisement…</p>' : ""}</div>`,
+   ${!won && v.retryHint ? `<details class="retry-hint"><summary>${icon("info")} Show a retry hint</summary><p>${v.retryHint}</p></details>` : ""}
+   <div class="menu-actions">${next ? btn("next", l.mode === "rush" ? "Next checkpoint" : l.mode === "story" ? "Next level" : "Next chamber", "primary") : ""}${btn("restart", won ? "Replay" : "Retry", won ? "" : "primary")}${won && v.reward ? btn("reward", "Watch ad for 15 bonus shards", "primary", v.ad) : ""}${btn("home", icon("home") + " Menu")}${v.ad ? '<p role="status">Waiting for advertisement…</p>' : ""}</div>`,
       );
     }
     if (screen === "error")
@@ -322,6 +396,8 @@ export class UI {
     if (!this.hud) return;
     const s = v.sim,
       l = s.level;
+    const guide = this.root.querySelector<HTMLElement>(".opening-controls");
+    if (guide && s.collected > 0) guide.hidden = true;
     const meter = this.root.querySelector<HTMLElement>(".meter")!;
     const n = Math.round(s.noise);
     if (this.last.get("meter") !== String(n)) {
@@ -355,11 +431,15 @@ export class UI {
     );
     if (interact) {
       interact.hidden = !hide && !push && !s.hidden;
-      interact.querySelector("span")!.textContent = s.hidden
-        ? "Leave"
-        : hide
-          ? "Hide"
-          : "Push";
+      const label = s.hidden ? "Leave" : hide ? "Hide" : "Push";
+      const text = interact.querySelector("span")!;
+      if (text.textContent !== label) {
+        text.textContent = label;
+        interact.setAttribute("aria-label", label);
+        interact.querySelector("svg")!.outerHTML = icon(
+          label === "Push" ? "crate" : label === "Leave" ? "door" : "hide",
+        );
+      }
     }
     const echo = this.root.querySelector<HTMLButtonElement>(
       '[data-control="decoy"]',
@@ -373,8 +453,8 @@ export class UI {
     if (l.n === 1 && l.mode === "story" && !s.collected) {
       title = "Move toward the first crystal";
       hint = v.touch
-        ? "Drag the joystick to guide Glim."
-        : "Use WASD or arrow keys to move Glim.";
+        ? "Drag the joystick. Hold Run to sprint."
+        : "Use WASD or arrow keys. Collect crystals to open the portal.";
     } else if (s.portal && distance(s.player, l.fork.quiet[0]) >= 1.65) {
       title = "The portal is open";
       hint = "Follow the glowing arch to escape.";

@@ -1,0 +1,16 @@
+
+> dont-wake-the-giant@1.0.0 test:e2e
+> playwright test --project Chromium -g first-run guide|extracted ZIPs|floating pad --reporter=list
+
+
+Running 3 tests using 1 worker
+
+(node:21996) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:21996) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 1 [Chromium] › tests\browser\game.spec.ts:168:1 › first-run guide, menu sizing, and Settings navigation remain usable (36.1s)
+  ok 2 [Chromium] › tests\browser\game.spec.ts:498:1 › persists the mobile sliders and starts the floating pad under the thumb (31.1s)
+  ok 3 [Chromium] › tests\browser\packages.spec.ts:2:1 › extracted ZIPs load and handle SDK availability (32.2s)
+
+  3 passed (2.8m)

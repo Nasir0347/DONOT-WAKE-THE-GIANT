@@ -16,11 +16,14 @@ Run `npm ci` and `npm run dev`, then open [the development game](http://127.0.0.
 | Hide or push crate  | E              | Use                       |
 | Jump                | Space          | Jump                      |
 | Activate echo stone | Q              | Echo                      |
-| Pause               | Escape or P    | Pause button              |
+| Pause               | P              | Pause button              |
+| Controls guide      | H              | Pause → How to play       |
 | Restart             | R during play  | Pause menu or Retry       |
 
-Story starts immediately. Endless Escape opens after Chamber 2, the UTC-seeded Daily Chamber after Chamber 3, and checkpoint-based Giant Rush after Chamber 4.
+Escape also pauses in the standalone build outside fullscreen. Click the game once if an embedding page has keyboard focus. On a phone or tablet, the touch layout uses the joystick, Run and contextual action buttons. Story starts immediately. Endless Escape opens after Chamber 2, the UTC-seeded Daily Chamber after Chamber 3, and checkpoint-based Giant Rush after Chamber 4.
 
 See [build instructions](BUILD.md), [game design](GAME_DESIGN.md), [test results](TEST_REPORT.md), [performance](PERFORMANCE_REPORT.md) and [CrazyGames submission](CRAZYGAMES_SUBMISSION.md).
+
+Open [the controls and media QA report](CONTROL_AND_MEDIA_QA.md) for the latest checks. The flat upload folder is `release/CrazyGames-Upload`. The Basic upload kit includes the web-game ZIP, covers, previews and portal metadata.
 
 See the [visual redesign review](VISUAL_REVIEW.md) for before-and-after screenshots, responsive checks, and package verification.

@@ -43,15 +43,21 @@ async function clip(name, width, height, encodedWidth, encodedHeight) {
   const folder = mkdtempSync(join(marketing, ".capture-"));
   const page = await browser.newPage(options(width, height, width < height));
   try {
-    await open(page, "?cover=0");
-    await page.screenshot({
-      path: join(folder, "cover.jpg"),
-      type: "jpeg",
-      quality: 94,
-    });
+    encode([
+      "-i",
+      resolve(marketing, "cover-" + name + ".png"),
+      "-vf",
+      "scale=" + width + ":" + height + ":flags=lanczos,setsar=1",
+      "-frames:v",
+      "1",
+      "-q:v",
+      "2",
+      resolve(folder, "cover.jpg"),
+    ]);
     await open(page, "?metrics");
     const session = await page.context().newCDPSession(page);
     const frames = [];
+    let section = 0;
     session.on("Page.screencastFrame", (data) => {
       void session
         .send("Page.screencastFrameAck", { sessionId: data.sessionId })
@@ -62,7 +68,7 @@ async function clip(name, width, height, encodedWidth, encodedHeight) {
         String(frames.length).padStart(4, "0") + ".jpg",
       );
       writeFileSync(file, Buffer.from(data.data, "base64"));
-      frames.push({ file, timestamp });
+      frames.push({ file, timestamp, section });
     });
     await session.send("Page.startScreencast", {
       format: "jpeg",
@@ -72,47 +78,126 @@ async function clip(name, width, height, encodedWidth, encodedHeight) {
       everyNthFrame: 1,
     });
     const route = [
-      ["KeyW", 930],
-      ["KeyA", 970],
-      ["KeyW", 410],
-      ["KeyS", 1320],
-      ["KeyD", 1590],
-      ["KeyW", 1040],
-      ["ShiftLeft+KeyA", 780],
-      ["KeyW", 720],
-      ["KeyD", 720],
+      ["z", 0, "ArrowUp", -1],
+      ["x", -3, "ArrowLeft", -1],
+      ["z", -2, "ArrowUp", -1],
+      ["x", 4, "ArrowRight", 1],
+      ["z", -3.2, "ArrowUp", -1],
     ];
-    for (const [keys, ms] of route) {
-      for (const key of keys.split("+")) await page.keyboard.down(key);
-      await page.waitForTimeout(ms);
-      for (const key of keys.split("+")) await page.keyboard.up(key);
-      await page.waitForTimeout(700);
+    await page.keyboard.down("c");
+    try {
+      for (const [axis, coordinate, key, sign] of route) {
+        section++;
+        await page.evaluate(
+          ([axis, coordinate, key, sign]) =>
+            new Promise((resolve, reject) => {
+              const dispatch = (type) =>
+                window.dispatchEvent(
+                  new KeyboardEvent(type, { code: key, bubbles: true }),
+                );
+              const start = performance.now();
+              const frame = () => {
+                const m = window.gameMetrics();
+                if (
+                  m.screen === "win" ||
+                  sign * (m[axis] - coordinate) >= -0.08
+                ) {
+                  dispatch("keyup");
+                  resolve();
+                } else if (
+                  m.screen !== "play" ||
+                  performance.now() - start > 45000
+                ) {
+                  dispatch("keyup");
+                  reject(
+                    new Error("Route input stalled: " + JSON.stringify(m)),
+                  );
+                } else requestAnimationFrame(frame);
+              };
+              dispatch("keydown");
+              requestAnimationFrame(frame);
+            }),
+          [axis, coordinate, key, sign],
+        );
+      }
+    } finally {
+      await page.keyboard.up("c");
     }
-    await page.waitForTimeout(2700);
+    await page
+      .locator('#interface[data-screen="win"]')
+      .waitFor({ timeout: 15000 })
+      .catch(async (error) => {
+        throw Error(
+          String(error) +
+            "\n" +
+            JSON.stringify(
+              await page.evaluate(() => ({
+                ...window.gameMetrics(),
+                crystals: document.querySelector('[data-value="count"]')
+                  ?.textContent,
+              })),
+            ),
+        );
+      });
+    section++;
+    await page.waitForTimeout(5200);
     await session.send("Page.stopScreencast");
     await page.close();
     if (frames.length < 8) throw new Error("Insufficient captured frames");
     const file = join(folder, "frames.txt");
-    const lines = frames.flatMap((frame, i) => [
+    const selected = frames.filter((frame, i) => {
+      const from = frames.find(
+        (item) => item.section === frame.section,
+      ).timestamp;
+      const allowance = [0.3, 4.6, 2.6, 1.65, 3.9, 2.65, 5.3][frame.section];
+      if (frame.section === 4) {
+        const to =
+          frames.find((item, j) => j >= i && item.section > 4)?.timestamp ??
+          frame.timestamp;
+        return to - frame.timestamp <= allowance;
+      }
+      return frame.timestamp - from <= allowance;
+    });
+    const lines = selected.flatMap((frame) => [
       "file '" + frame.file.split(/[\\/]/).at(-1) + "'",
       "duration " +
-        Math.max(
-          0.025,
-          (frames[i + 1]?.timestamp ?? frame.timestamp + 0.15) -
-            frame.timestamp,
+        Math.min(
+          0.35,
+          Math.max(
+            0.025,
+            (frames[frames.indexOf(frame) + 1]?.timestamp ??
+              frame.timestamp + 0.15) - frame.timestamp,
+          ),
         ),
     ]);
+    const duration =
+      0.7 +
+      lines.reduce(
+        (total, line) =>
+          line.startsWith("duration ") ? total + Number(line.slice(9)) : total,
+        0,
+      );
+    if (duration < 17.2)
+      lines[lines.length - 1] =
+        "duration " + (Number(lines.at(-1).slice(9)) + 17.2 - duration);
     lines.push(lines.at(-2));
     writeFileSync(
       file,
-      "file 'cover.jpg'\nduration 0.65\n" + lines.join("\n") + "\n",
+      "file 'cover.jpg'\nduration 0.7\n" + lines.join("\n") + "\n",
     );
+    console.log(
+      name +
+        ": " +
+        frames.length +
+        " real gameplay frames, First Light completed",
+    );
+
     const scale =
       "scale=" +
       encodedWidth +
       ":" +
       encodedHeight +
-      ":flags=fast_bilinear,setsar=1,format=yuv420p";
+      ":flags=lanczos,setsar=1,format=yuv420p";
     encode(
       [
         "-f",
@@ -124,9 +209,11 @@ async function clip(name, width, height, encodedWidth, encodedHeight) {
         "-vf",
         scale,
         "-r",
-        "12",
+        "24",
         "-threads",
         "2",
+        "-filter_threads",
+        "1",
         "-an",
         "-t",
         "17",
@@ -142,7 +229,7 @@ async function clip(name, width, height, encodedWidth, encodedHeight) {
       ],
       folder,
     );
-    if (name === "landscape") {
+    if (name === "landscape" && !process.argv.includes("--videos")) {
       encode([
         "-i",
         join(marketing, "preview-" + name + ".mp4"),

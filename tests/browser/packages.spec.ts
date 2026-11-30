@@ -40,6 +40,9 @@ test("extracted ZIPs load and handle SDK availability", async ({
       { timeout: 30000 },
     );
     await expect(page.locator("canvas")).toBeVisible();
+    await expect(
+      page.getByRole("complementary", { name: "Quick controls" }),
+    ).toBeVisible();
     await page.getByRole("button", { name: "Pause game" }).click();
     await expect(
       page.getByRole("heading", { name: "Chamber paused" }),

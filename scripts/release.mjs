@@ -5,9 +5,10 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { unzipSync, zipSync } from "fflate";
 const target = "release";
 mkdirSync(target, { recursive: true });
@@ -24,6 +25,12 @@ function files(root, sub = "") {
 function archive(name, sources, extract) {
   const bytes = zipSync(sources, { level: 9 });
   const decoded = unzipSync(bytes);
+  if (extract) {
+    const root = resolve(target, "extracted") + sep;
+    if (!resolve(extract).startsWith(root))
+      throw new Error("Invalid extraction path");
+    rmSync(extract, { recursive: true, force: true });
+  }
   for (const [path, input] of Object.entries(sources)) {
     if (!decoded[path] || digest(decoded[path]) !== digest(input))
       throw new Error("ZIP mismatch: " + path);
@@ -84,7 +91,10 @@ for (const channel of ["basic", "full", "standalone"]) {
   archive(name, sources, join(target, "extracted", channel));
 }
 const marketing = files("marketing").filter(
-  (p) => !p.includes("check-") && !p.includes(".capture"),
+  (p) =>
+    !p.includes("check-") &&
+    !p.includes(".capture") &&
+    !/(gameplay-clip|gameplay-trailer)\.mp4$/.test(p),
 );
 if (!marketing.some((p) => p.endsWith("cover-landscape.png")))
   throw new Error("Generate covers with npm run capture before releasing.");
@@ -94,6 +104,52 @@ const assets = Object.fromEntries(
 for (const p of ["CRAZYGAMES_SUBMISSION.md", "LICENSES.md", "PRIVACY.md"])
   if (existsSync(p)) assets[p] = readFileSync(p);
 archive("submission-assets.zip", assets);
+const upload = {
+  "game/dont-wake-the-giant-crazygames-basic.zip": readFileSync(
+    join(target, "dont-wake-the-giant-crazygames-basic.zip"),
+  ),
+  "SUBMIT.md": readFileSync("CRAZYGAMES_SUBMISSION.md"),
+  "COPY-PASTE-METADATA.md": readFileSync("marketing/metadata.md"),
+};
+for (const [orientation, width, height] of [
+  ["landscape", 1920, 1080],
+  ["portrait", 800, 1200],
+  ["square", 800, 800],
+]) {
+  const name = "cover-" + orientation + ".png";
+  const cover = readFileSync(join("marketing", name));
+  if (
+    cover.toString("hex", 0, 8) !== "89504e470d0a1a0a" ||
+    cover.readUInt32BE(16) !== width ||
+    cover.readUInt32BE(20) !== height
+  )
+    throw new Error("Invalid cover resolution: " + name);
+  upload["covers/" + name] = cover;
+  if (orientation !== "square") {
+    const preview = "preview-" + orientation + ".mp4";
+    const bytes = readFileSync(join("marketing", preview));
+    if (bytes.length > 50_000_000 || bytes.toString("ascii", 4, 8) !== "ftyp")
+      throw new Error("Invalid or oversized video: " + preview);
+    upload["previews/" + preview] = bytes;
+  }
+}
+archive("crazygames-upload-kit.zip", upload);
+const uploadFolder = join(target, "CrazyGames-Upload");
+mkdirSync(uploadFolder, { recursive: true });
+for (const [name, bytes] of Object.entries(upload))
+  writeFileSync(join(uploadFolder, name.split("/").at(-1)), bytes);
+const audit = Object.fromEntries(
+  ["src", "tests", "scripts", "public"]
+    .flatMap((root) => files(root))
+    .concat(
+      readdirSync(".").filter((name) =>
+        /\.(?:md|json|html|ts|mjs)$/.test(name),
+      ),
+      ["marketing/metadata.md", "marketing/logo.svg"],
+    )
+    .map((name) => [name.replaceAll("\\", "/"), readFileSync(name)]),
+);
+archive("GAME-AUDIT-SOURCE.zip", audit);
 writeFileSync(
   join(target, "manifest.json"),
   JSON.stringify({ version: 1, packages: entries }, null, 2) + "\n",

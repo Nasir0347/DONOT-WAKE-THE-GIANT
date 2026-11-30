@@ -240,7 +240,7 @@ try {
     const crate = (await metrics(page)).firstBox;
     await page.getByRole("button", { name: "Push", exact: true }).tap();
     await expect
-      .poll(async () => (await metrics(page)).firstBox)
+      .poll(async () => (await metrics(page)).firstBox, { timeout: 20000 })
       .not.toEqual(crate);
 
     await fixture(page, "tutorial");

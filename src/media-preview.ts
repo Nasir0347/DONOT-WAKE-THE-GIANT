@@ -134,7 +134,7 @@ async function record() {
             ...idle,
             x: x / scale,
             z: z / scale,
-            sneak: true,
+            sneak: !(point === 0 && sim.player.z < 1.8 && sim.player.z > 0.55),
           });
           accumulator -= step;
         }

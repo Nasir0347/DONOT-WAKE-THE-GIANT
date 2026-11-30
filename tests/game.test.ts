@@ -19,6 +19,26 @@ describe("fixed-step gameplay", () => {
     expect(sim.visionRay(guardian, guardian.facing)).toBeLessThan(1);
     expect(sim.canSee(guardian, { x: 3, z: 0 })).toBe(false);
   });
+  it("investigates a sound on a blocked tile from reachable cover without crossing the wall", () => {
+    const cue = { x: 1, z: 0 };
+    const sim = new Simulation({
+      ...campaign[0],
+      walls: [cue],
+      boxes: [],
+      guardians: [{ x: -2, z: 0 }],
+    });
+    const guardian = sim.guardians[0];
+    for (let frame = 0; frame < 100; frame++) {
+      sim.steer(guardian, cue, 2, 1 / 60);
+      expect(
+        sim.open({
+          x: Math.round(guardian.pos.x),
+          z: Math.round(guardian.pos.z),
+        }),
+      ).toBe(true);
+    }
+    expect(Math.hypot(guardian.pos.x, guardian.pos.z)).toBeLessThan(0.085);
+  });
   it("reflects an echo from two distinct points and slides farther on ice", () => {
     const echo = new Simulation(campaign[80]);
     Object.assign(echo.player, { x: 4, z: 4 });

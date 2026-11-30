@@ -50,3 +50,7 @@ See the [main browser run](docs/submission-browser.log), [opening route and resi
 - Physical handset QA and official CrazyGames Portal Preview still require account and device access.
 
 [Input audit](docs/hd-control-audit.log) · [Full browser run](docs/hd-release-browser.log) · [Final build checks](docs/hd-final-smoke.log) · [Cover artwork prompts](docs/cover-art-prompts.md)
+
+## Cover-inspired 3D overhaul
+
+All 23 Vitest cases and 13 browser cases passed. The detailed input audit passed in isolation across desktop and four phone/tablet layouts. Both native-resolution gameplay previews decoded and both videos retain their approved opening cover. [Overhaul report](COVER_OVERHAUL_QA.md)

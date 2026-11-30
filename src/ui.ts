@@ -471,6 +471,9 @@ export class UI {
       hint = v.touch
         ? "Tap Push to move the crate."
         : "Press E to push. Moving stone makes noise.";
+    } else if (g.state === "Partially awake") {
+      title = "The giant is waking";
+      hint = "Walk quietly and use cover before it sees Glim.";
     } else if (g.state === "Chasing" || g.state === "Awake") {
       title = "The giant is awake";
       hint = "Break its line of sight or hide in an alcove.";
@@ -479,7 +482,6 @@ export class UI {
       g.state === "Suspicious" ||
       g.state === "Restless" ||
       g.state === "Searching" ||
-      g.state === "Partially awake" ||
       g.cueUntil > s.time
     ) {
       title = "It heard something";

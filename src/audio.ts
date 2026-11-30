@@ -163,7 +163,7 @@ export class Audio {
     this.tone(1250, 0.13, 0.069, "triangle", 0.31);
     this.tone(1570, 0.17, 0.05, "sine", 0.41);
   }
-  update(tension: number, world: number, portal: boolean) {
+  update(tension: number, world: number, portal: boolean, sleeping = false) {
     if (!this.ctx || this.ctx.currentTime < this.next) return;
     const danger = tension >= 2;
     const notes = [
@@ -184,8 +184,11 @@ export class Audio {
     );
     if (this.beat % 4 === 1)
       this.tone(n * 0.5, 1.4, 0.11, "sine", 0, this.music);
-    if (tension === 0 && this.beat % 5 === 1)
-      this.tone(49, 1.02, 0.058, "triangle", 0, this.effects, 42);
+    if (sleeping && tension === 0 && this.beat % 6 === 1) {
+      this.grit(0.078, 120);
+      this.tone(49, 0.8, 0.047, "triangle", 0, this.effects, 37);
+      this.tone(78, 0.46, 0.023, "sine", 0.57, this.effects, 53);
+    }
     if (portal) this.tone(219, 0.82, 0.018, "sine", 0, this.effects, 224);
     if (this.beat % 3 === 1) {
       if (world === 3) this.grit(0.12, 220);

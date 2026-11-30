@@ -712,7 +712,12 @@ function frame(now: number) {
               : 1,
       ),
     );
-    audio.update(threat, sim.level.world, sim.portal);
+    audio.update(
+      threat,
+      sim.level.world,
+      sim.portal,
+      sim.guardians.some((guardian) => guardian.state === "Sleeping"),
+    );
     hudTime += elapsed;
     if (hudTime > 0.065) {
       hudTime = 0;

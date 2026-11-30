@@ -302,6 +302,23 @@ export class Simulation {
     g.repath -= dt;
     if (g.repath <= 0 || g.target !== id) {
       g.route = this.route(g.pos, target);
+      if (!g.route.length && !this.open(round(target))) {
+        const neighborsOfCue = neighbors(round(target)).filter((point) =>
+          this.open(point),
+        );
+        const current = neighborsOfCue.find(
+          (point) => key(point) === key(round(g.pos)),
+        );
+        if (current) {
+          if (distance(g.pos, current) > 0.06) g.route = [current];
+        } else {
+          const routes = neighborsOfCue
+            .map((point) => this.route(g.pos, point))
+            .filter((path) => path.length);
+          routes.sort((left, right) => left.length - right.length);
+          g.route = routes[0] ?? [];
+        }
+      }
       g.repath = 0.45;
       g.target = id;
     }
@@ -311,9 +328,16 @@ export class Simulation {
     const d = distance(g.pos, next);
     if (d < 0.035) return;
     const length = Math.min(d, dt * speed);
+    const ahead = {
+      x: g.pos.x + ((next.x - g.pos.x) * length) / d,
+      z: g.pos.z + ((next.z - g.pos.z) * length) / d,
+    };
+    if (!this.open(round(ahead))) {
+      g.repath = 0;
+      return;
+    }
     g.facing = Math.atan2(next.x - g.pos.x, next.z - g.pos.z);
-    g.pos.x += ((next.x - g.pos.x) * length) / d;
-    g.pos.z += ((next.z - g.pos.z) * length) / d;
+    Object.assign(g.pos, ahead);
     g.step += length;
     if (g.step > 0.83) {
       g.step = 0;
@@ -352,7 +376,12 @@ export class Simulation {
         break;
       case "Investigating":
         this.steer(g, g.echo, 0.72 + this.level.difficulty * 0.25, dt);
-        if (d < 0.5 && !this.hidden && this.time > 2)
+        if (
+          d < 0.5 &&
+          !this.hidden &&
+          this.time > 2 &&
+          this.sight(g.pos, this.player)
+        )
           this.fail("The guardian found Glim.");
         if (
           ready &&
@@ -368,7 +397,8 @@ export class Simulation {
         g.lost = visible ? 0 : g.lost + dt;
         this.steer(g, g.lastSeen, speed, dt);
         if (d < 1.12 && d > 0.54 && !this.hidden) this.close = true;
-        if (d < 0.51 && !this.hidden) this.fail("The guardian caught Glim.");
+        if (d < 0.51 && !this.hidden && this.sight(g.pos, this.player))
+          this.fail("The guardian caught Glim.");
         if (ready && g.lost > 0.85) {
           g.echo = { ...g.lastSeen };
           this.transition(g, "Searching");
@@ -462,6 +492,9 @@ export class Simulation {
         };
         if (
           this.open(next) &&
+          this.guardians.every(
+            (guardian) => distance(guardian.pos, next) > 0.69,
+          ) &&
           ![
             this.level.exit,
             ...this.level.treasures,

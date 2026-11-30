@@ -2,6 +2,7 @@ import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { active, key, random, themes, type Level, type Point } from "./levels";
+import { sandstone } from "./sandstone";
 import { visionHalfAngle, type Event, type Simulation } from "./simulation";
 export type Quality = "auto" | "low" | "medium" | "high";
 const sizes = <M extends T.Object3D>(
@@ -40,14 +41,31 @@ const cosmeticKind: Record<number, string> = {
   0xa1fa40: "crest",
   0xffedae: "crown",
 };
+const glimMoods = [
+  "calm",
+  "curious",
+  "focused",
+  "worried",
+  "surprised",
+  "excited",
+  "win",
+  "fail",
+] as const;
+type GlimMood = (typeof glimMoods)[number];
 type Giant = {
   root: T.Group;
   head: T.Group;
   torso: T.Group;
   arms: T.Group[];
   feet: T.Group[];
-  eyes: T.Mesh[];
+  eyes: T.Group[];
   brows: T.Mesh[];
+  lids: T.Mesh[];
+  elbows: T.Group[];
+  fingers: Array<{ hinge: T.Group; tip: T.Group; index: number }>;
+  eyeLight: T.MeshStandardMaterial;
+  runeLight: T.MeshStandardMaterial;
+  alertBlend: number;
   glow: T.MeshStandardMaterial;
   ring: T.Mesh;
   vision: T.Mesh<T.BufferGeometry, T.MeshBasicMaterial>;
@@ -98,7 +116,14 @@ export class GameScene {
   started = performance.now();
   shot: "game" | "home" | "mission" | "shop" | "win" | "fail" = "game";
   face!: T.Mesh<T.BufferGeometry, T.MeshBasicMaterial>;
-  faces!: [T.Texture, T.Texture];
+  faces = new Map<GlimMood, T.Texture>();
+  flames: T.Group[] = [];
+  glimEyes: T.Group[] = [];
+  glimBrows: T.Mesh[] = [];
+  glimLegs: T.Group[] = [];
+  glimLast = new T.Vector2();
+  glimMotion = 0;
+  glimExcitement = 0;
   arms: T.Group[] = [];
   skinGlow!: T.Sprite;
   cosmetics!: Record<string, T.Group>;
@@ -162,6 +187,66 @@ export class GameScene {
     switch (name) {
       case "block":
         g = new RoundedBoxGeometry(1, 1, 1, 1, 0.075);
+        break;
+      case "carved": {
+        const stone = new RoundedBoxGeometry(1, 1, 1, 2, 0.15);
+        const vertex = stone.getAttribute("position");
+        for (let i = 0; i < vertex.count; i++) {
+          const x = vertex.getX(i),
+            y = vertex.getY(i),
+            z = vertex.getZ(i);
+          const wear =
+            Math.sin(x * 4.7 + y * 6.1) * Math.cos(z * 6.3 - x * 2.2);
+          vertex.setXYZ(
+            i,
+            x * (1 + 0.062 * wear) + y * 0.024,
+            y * (1 - 0.054 * wear),
+            z * (1 + 0.055 * wear),
+          );
+        }
+        stone.computeVertexNormals();
+        g = stone;
+        break;
+      }
+      case "flame":
+        g = new T.LatheGeometry(
+          [
+            new T.Vector2(0.015, -0.46),
+            new T.Vector2(0.23, -0.24),
+            new T.Vector2(0.21, 0.02),
+            new T.Vector2(0.126, 0.31),
+            new T.Vector2(0, 0.57),
+          ],
+          8,
+        );
+        break;
+      case "vine":
+        g = new T.TubeGeometry(
+          new T.CatmullRomCurve3([
+            new T.Vector3(0, 0, 0),
+            new T.Vector3(0.14, -0.32, 0.08),
+            new T.Vector3(-0.04, -0.62, 0.12),
+            new T.Vector3(0.1, -1, 0.19),
+          ]),
+          15,
+          0.023,
+          4,
+          false,
+        );
+        break;
+      case "brow":
+        g = new T.TubeGeometry(
+          new T.CatmullRomCurve3([
+            new T.Vector3(-0.076, -0.008, -0.022),
+            new T.Vector3(-0.035, 0.022, 0.006),
+            new T.Vector3(0.024, 0.028, 0.007),
+            new T.Vector3(0.074, 0.008, -0.024),
+          ]),
+          9,
+          0.015,
+          5,
+          false,
+        );
         break;
       case "orb":
         g = new T.SphereGeometry(0.5, 24, 16);
@@ -278,54 +363,40 @@ export class GameScene {
       }
     }, 512);
   }
-  faceTexture(sad: boolean) {
+  faceTexture(mood: GlimMood) {
     return this.texture((ctx) => {
-      function ellipse(
-        x: number,
-        y: number,
-        w: number,
-        h: number,
-        fill: string,
-      ) {
-        ctx.fillStyle = fill;
-        ctx.beginPath();
-        ctx.ellipse(x, y, w, h, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ellipse(19, 77, 9, 5, "#ff9238b8");
-      ellipse(109, 77, 9, 5, "#ff9238b8");
-      for (const x of [38, 90]) {
-        ellipse(x, 53, 18, 26, "#2f1743");
-        ellipse(x, 52, 15.8, 22.6, "#fff7d7");
-        ellipse(x + 2, 55, 12, 17, "#b75b2d");
-        ellipse(x + 3, 53, 10, 14, "#170d2f");
-        ellipse(x - 2, 46, 5.8, 6.4, "#fff");
-        ellipse(x + 8, 58, 2.4, 2.8, "#fff");
-        if (sad) {
-          ctx.strokeStyle = "#542328";
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.moveTo(x - 13, 25);
-          ctx.quadraticCurveTo(x, 29, x + 11, 18);
-          ctx.stroke();
-        }
-      }
-      ctx.fillStyle = "#3b1426";
-      ctx.strokeStyle = "#3b1426";
-      ctx.lineWidth = 4;
+      ctx.scale(0.5, 0.5);
+      ctx.strokeStyle = "#55202a";
+      ctx.fillStyle = "#55202a";
+      ctx.lineWidth = 4.7;
       ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.moveTo(51, 80);
-      if (sad) {
-        ctx.quadraticCurveTo(64, 69, 78, 80);
+      if (mood === "surprised") {
+        ctx.ellipse(64, 68, 14, 18, 0, 0, Math.PI * 2);
+      } else if (mood === "worried" || mood === "fail") {
+        ctx.moveTo(42, 72);
+        ctx.bezierCurveTo(50, 47, 77, 47, 86, 69);
         ctx.stroke();
+        return;
+      } else if (mood === "focused") {
+        ctx.moveTo(52, 68);
+        ctx.quadraticCurveTo(65, 73, 77, 66);
+        ctx.stroke();
+        return;
       } else {
-        ctx.quadraticCurveTo(65, 87, 79, 77);
-        ctx.bezierCurveTo(79, 102, 53, 106, 51, 80);
-        ctx.fill();
-        ellipse(65, 94, 8, 4, "#fa715a");
+        const wide = mood === "win" || mood === "excited";
+        ctx.moveTo(wide ? 33 : 42, wide ? 49 : 56);
+        ctx.quadraticCurveTo(64, 68, wide ? 93 : 87, wide ? 46 : 53);
+        ctx.bezierCurveTo(88, 104, 47, 106, wide ? 33 : 42, wide ? 49 : 56);
       }
-    });
+      ctx.fill();
+      if (mood !== "surprised") {
+        ctx.fillStyle = "#ff7b68";
+        ctx.beginPath();
+        ctx.ellipse(67, 83, 12, 5, -0.11, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }, 64);
   }
   setSkin(color: number) {
     this.skin.color.setHex(color);
@@ -420,37 +491,6 @@ export class GameScene {
       canvas.width,
       canvas.height,
     );
-  }
-  stoneTexture() {
-    return this.texture((ctx) => {
-      const rng = random(473);
-      ctx.fillStyle = "#d6d0ed";
-      ctx.fillRect(0, 0, 128, 128);
-      for (let i = 0; i < 3200; i++) {
-        const v = Math.floor(rng() * 80 + 80);
-        ctx.fillStyle = "rgba(" + v + "," + v + "," + v + ",.15)";
-        ctx.fillRect(rng() * 128, rng() * 128, rng() * 4 + 1, 1);
-      }
-      for (let i = 0; i < 14; i++) {
-        let x = rng() * 128,
-          y = rng() * 128;
-        ctx.strokeStyle = i % 3 ? "#999d8d66" : "#414e4b90";
-        ctx.lineWidth = i % 3 ? 1 : 2;
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        for (let j = 0; j < 5; j++) {
-          x += rng() * 19 - 6;
-          y += rng() * 16 - 6;
-          ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-      }
-      const grad = ctx.createRadialGradient(68, 60, 25, 64, 64, 89);
-      grad.addColorStop(0, "#fff0");
-      grad.addColorStop(1, "#1a103e77");
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, 128, 128);
-    });
   }
   makeGlow() {
     return this.texture((ctx) => {
@@ -570,6 +610,7 @@ export class GameScene {
   }
   trim!: T.MeshStandardMaterial;
   stone!: T.MeshStandardMaterial;
+  surfaces!: ReturnType<typeof sandstone>;
   runeMat!: T.MeshStandardMaterial;
   accent!: T.MeshStandardMaterial;
   dark!: T.MeshStandardMaterial;
@@ -582,22 +623,38 @@ export class GameScene {
     const torso = new T.Group();
     root.add(torso);
     torso.position.y = 1.28;
-    const slate = this.mat(themes[variant][2], {
-      map: this.stone.map,
-      roughness: 0.95,
-      flatShading: true,
+    const base = new T.Color(variant === 0 ? 0xa77b60 : themes[variant][2]);
+    const texture = {
+      map: this.surfaces.color,
+      roughnessMap: this.surfaces.relief,
+      normalMap: this.surfaces.normal,
+      normalScale: new T.Vector2(0.56, 0.56),
+    };
+    const slate = this.mat(base, { ...texture, roughness: 0.99 });
+    const raised = this.mat(base.clone().lerp(new T.Color(0xd6a17a), 0.3), {
+      ...texture,
+      roughness: 0.88,
     });
-    const raised = this.mat(
-      new T.Color(themes[variant][2]).multiplyScalar(1.6),
-      { map: this.stone.map, flatShading: true },
-    );
-    const bronze = this.mat(themes[variant][5], {
-      map: this.stone.map,
-      metalness: 0.36,
+    const joint = this.mat(base.clone().multiplyScalar(0.32), {
+      ...texture,
+      roughness: 0.98,
     });
+    const bronze = this.mat(variant === 0 ? 0xd69a32 : themes[variant][5], {
+      map: this.surfaces.color,
+      roughness: 0.33,
+      metalness: 0.55,
+      emissive: 0x3d1c03,
+      emissiveIntensity: 0.42,
+    });
+    const engraving = this.mat(0x805019, { roughness: 0.63, metalness: 0.2 });
     const glow = this.mat(themes[variant][3], {
       emissive: themes[variant][3],
       emissiveIntensity: 0.3,
+    });
+    const runeLight = this.mat(0x5ff1ff, {
+      emissive: 0x12cfff,
+      emissiveIntensity: 1.1,
+      roughness: 0.32,
     });
     const r = (
       name: string,
@@ -610,162 +667,250 @@ export class GameScene {
       sz: number,
       parent: T.Object3D = torso,
     ) => this.mesh(name, mat, x, y, z, sx, sy, sz, parent);
-    r("rock", slate, 0, 0.03, 0, 2.65, 2.18, 1.62);
-    r("block", raised, 0, 0.22, 0.4, 1.56, 1.34, 0.75).rotation.z = 0.06;
-    r("block", bronze, 0, -0.38, 0.42, 1.79, 0.19, 0.86);
-    r("rock", bronze, 0, 0.36, 0.85, 0.63, 0.68, 0.23);
-    this.rune(torso, 0, 0.36, 1, 0.61, glow);
-    for (const sign of [-1, 1]) {
-      r("rock", raised, sign * 0.85, 0.61, 0.2, 0.86, 0.83, 1.13).rotation.z =
-        sign * 0.22;
-      r("block", bronze, sign * 0.7, 0.67, 0.51, 0.39, 0.12, 1).rotation.z =
-        sign * 0.49;
-      for (let i = 0; i < 3; i++)
-        r(
-          "block",
-          slate,
-          sign * (0.5 + i * 0.18),
-          -0.03 - i * 0.08,
-          0.85,
-          0.18,
-          0.075,
-          0.04,
-        ).rotation.z = sign * 0.42;
-    }
-    const head = place(new T.Group(), 0, 1.15, 0.09);
-    torso.add(head);
-    r("rock", slate, 0, 0.39, 0, 1.69, 1.53, 1.38, head);
-    r("block", raised, 0, 0.02, 0.28, 1.23, 0.58, 0.79, head);
-    r("block", this.dark, 0, 0.01, 0.679, 0.68, 0.075, 0.055, head);
-    r("block", raised, 0, 0.29, 0.66, 0.22, 0.41, 0.29, head);
-    r("block", bronze, 0, 0.84, 0.35, 1.43, 0.19, 0.71, head);
-    r("rock", bronze, 0, 0.78, 0.67, 0.36, 0.48, 0.18, head);
-    this.rune(head, 0, 0.77, 0.78, 0.3, glow);
-    const eyes: T.Mesh[] = [],
-      brows: T.Mesh[] = [];
-    const eyeColor = variant === 0 ? 0xcf57ff : themes[variant][3];
-    const eyeMat = this.mat(eyeColor, {
-      emissive: eyeColor,
-      emissiveIntensity: 2.4,
-    });
-    for (const sign of [-1, 1]) {
+
+    r("carved", slate, 0, -0.03, -0.1, 2.44, 1.66, 1.57).rotation.z = -0.038;
+    r("carved", joint, 0, -0.55, 0.12, 1.92, 0.47, 1.18);
+    r("carved", raised, 0, 0.26, 0.51, 1.89, 1.2, 0.83);
+    r("carved", bronze, 0, -0.35, 0.75, 1.78, 0.19, 0.44);
+    r("carved", joint, 0, 0.16, 0.97, 0.89, 0.76, 0.26).rotation.z =
+      Math.PI / 4;
+    r("carved", bronze, 0, 0.15, 1.115, 0.62, 0.61, 0.17).rotation.z =
+      Math.PI / 4;
+    this.rune(torso, 0, 0.15, 1.23, 0.51, glow);
+    for (const side of [-1, 1]) {
       r(
-        "block",
-        this.dark,
-        sign * 0.374,
-        0.36,
-        0.609,
-        0.49,
-        0.26,
-        0.17,
-        head,
-      ).rotation.z = sign * 0.13;
-      const eye = r(
-        "orb",
-        eyeMat,
-        sign * 0.37,
-        0.35,
-        0.704,
-        0.34,
-        0.025,
-        0.09,
-        head,
-      );
-      eyes.push(eye);
-      this.glow(eye, eyeColor, 0, 0, 0.26, 2.8, 0.73);
-      const brow = r(
-        "block",
+        "carved",
         raised,
-        sign * 0.4,
+        side * 0.86,
+        0.63,
+        0.27,
+        1.11,
+        0.72,
+        1.12,
+      ).rotation.z = side * 0.24;
+      r(
+        "carved",
+        bronze,
+        side * 0.97,
+        0.64,
+        0.81,
+        0.57,
+        0.17,
+        0.14,
+      ).rotation.z = side * -0.31;
+      r(
+        "carved",
+        engraving,
+        side * 0.82,
+        -0.16,
+        0.96,
+        0.39,
+        0.075,
+        0.08,
+      ).rotation.z = side * 0.29;
+    }
+
+    const head = place(new T.Group(), 0, 1.03, 0.11);
+    torso.add(head);
+    r("carved", joint, 0, -0.14, -0.01, 0.85, 0.39, 0.93, head);
+    r("carved", slate, 0, 0.37, -0.07, 1.7, 1.49, 1.43, head).rotation.z =
+      0.018;
+    r("carved", raised, 0, 0.66, 0.52, 1.37, 0.47, 0.57, head);
+    r("carved", raised, 0, 0.015, 0.38, 1.35, 0.52, 0.86, head);
+    r("carved", joint, 0, 0.065, 0.827, 0.73, 0.075, 0.055, head).rotation.z =
+      -0.034;
+    r("carved", slate, 0, 0.24, 0.671, 0.42, 0.46, 0.54, head).rotation.x =
+      -0.21;
+    r("carved", raised, 0, 0.12, 0.85, 0.43, 0.2, 0.29, head).rotation.z =
+      -0.07;
+
+    const eyes: T.Group[] = [];
+    const brows: T.Mesh[] = [];
+    const lids: T.Mesh[] = [];
+    const eyeColor = variant === 0 ? 0xd657ff : themes[variant][3];
+    const eyeLight = this.mat(eyeColor, {
+      emissive: eyeColor,
+      emissiveIntensity: 1.0,
+      roughness: 0.34,
+    });
+    const pupil = this.mat(0x26112e, { roughness: 0.26 });
+    const reflection = this.mat(0xffeaff, {
+      emissive: 0xffaaff,
+      emissiveIntensity: 0.8,
+    });
+    for (const side of [-1, 1]) {
+      r(
+        "carved",
+        slate,
+        side * 0.58,
+        0.12,
+        0.51,
         0.52,
-        0.67,
-        0.56,
-        0.18,
+        0.39,
+        0.54,
+        head,
+      ).rotation.z = side * 0.23;
+      r(
+        "carved",
+        joint,
+        side * 0.48,
+        0.385,
+        0.61,
+        0.55,
+        0.35,
+        0.34,
+        head,
+      ).rotation.z = side * 0.095;
+      const eye = place(new T.Group(), side * 0.455, 0.382, 0.801);
+      head.add(eye);
+      eyes.push(eye);
+      r("orb", eyeLight, 0, 0, 0, 0.414, 0.19, 0.18, eye);
+      r("orb", pupil, 0.026, 0.002, 0.087, 0.136, 0.157, 0.035, eye);
+      r("orb", reflection, -0.005, 0.043, 0.107, 0.055, 0.063, 0.015, eye);
+      this.glow(eye, eyeColor, 0, 0, 0.04, 0.57, 0.43);
+      lids.push(
+        r("carved", raised, side * 0.455, 0.48, 0.832, 0.53, 0.19, 0.14, head),
+      );
+      brows.push(
+        r("carved", raised, side * 0.45, 0.579, 0.8, 0.58, 0.182, 0.24, head),
+      );
+      r(
+        "carved",
+        slate,
+        side * 0.82,
+        0.486,
+        -0.04,
+        0.29,
+        0.47,
+        0.49,
+        head,
+      ).rotation.z = -side * 0.17;
+    }
+
+    for (let panel = -3; panel <= 3; panel++) {
+      const angle = panel * 0.251,
+        x = Math.sin(angle) * 0.9,
+        z = Math.cos(angle) * 0.65;
+      r(
+        "carved",
+        bronze,
+        x,
+        0.933 + Math.abs(panel) * 0.018,
+        z,
+        0.275,
+        0.25,
         0.25,
         head,
-      );
-      brow.rotation.z = sign * 0.17;
-      brows.push(brow);
+      ).rotation.y = angle;
       r(
-        "block",
-        bronze,
-        sign * 0.58,
-        0.82,
-        0.69,
-        0.27,
-        0.1,
-        0.07,
+        "carved",
+        engraving,
+        x,
+        0.926 + Math.abs(panel) * 0.018,
+        z + 0.126,
+        0.123,
+        0.114,
+        0.041,
         head,
-      ).rotation.z = sign * 0.11;
-      r("rock", slate, sign * 0.53, 0.12, 0.59, 0.49, 0.31, 0.35, head);
-      r("rock", bronze, sign * 0.72, 0.57, 0.12, 0.44, 0.62, 0.67, head);
-      const horn = r(
-        variant === 4 ? "cylinder" : variant === 9 ? "tip" : "rock",
-        variant === 1 || variant === 2 ? this.accent : bronze,
-        sign * 0.73,
-        1,
-        0.02,
-        0.35,
-        variant === 9 ? 0.77 : 0.51,
-        0.37,
-        head,
-      );
-      horn.rotation.z = -sign * 0.34;
+      ).rotation.z = Math.PI / 4;
     }
-    if (variant === 9) r("tip", bronze, 0, 1.18, 0.03, 0.35, 0.74, 0.38, head);
-    const arms: T.Group[] = [];
-    const feet: T.Group[] = [];
-    for (const sign of [-1, 1]) {
-      const arm = place(new T.Group(), sign * 1.05, 0.53, 0);
+    r("carved", bronze, 0, 0.918, 0.822, 0.385, 0.385, 0.19, head).rotation.z =
+      Math.PI / 4;
+    r(
+      "carved",
+      engraving,
+      0,
+      0.918,
+      0.924,
+      0.275,
+      0.275,
+      0.09,
+      head,
+    ).rotation.z = Math.PI / 4;
+    r(
+      "carved",
+      runeLight,
+      0,
+      0.918,
+      0.977,
+      0.156,
+      0.156,
+      0.048,
+      head,
+    ).rotation.z = Math.PI / 4;
+    this.glow(head, 0x21d8ff, 0, 0.918, 1.02, 0.65, 0.49);
+
+    const arms: T.Group[] = [],
+      elbows: T.Group[] = [],
+      feet: T.Group[] = [];
+    const fingers: Array<{ hinge: T.Group; tip: T.Group; index: number }> = [];
+    for (const side of [-1, 1]) {
+      const arm = place(new T.Group(), side * 1.095, 0.57, 0.08);
       torso.add(arm);
       arms.push(arm);
-      r("rock", slate, sign * 0.27, -0.35, 0.16, 0.96, 1.19, 1.03, arm);
       r(
-        "block",
-        raised,
-        sign * 0.31,
-        -0.71,
-        0.53,
-        0.86,
-        0.72,
-        1.03,
+        "carved",
+        slate,
+        side * 0.26,
+        -0.28,
+        0.05,
+        0.87,
+        1.24,
+        0.94,
         arm,
-      ).rotation.z = sign * 0.17;
-      r("block", bronze, sign * 0.32, -0.71, 0.883, 0.82, 0.15, 0.29, arm);
-      r("rock", slate, sign * 0.34, -0.94, 0.89, 0.96, 0.58, 0.79, arm);
-      for (let i = 0; i < 3; i++)
-        r(
-          "block",
-          raised,
-          sign * (0.06 + i * 0.24),
-          -1,
-          1.13,
-          0.202,
-          0.24,
-          0.36,
-          arm,
+      ).rotation.z = side * 0.21;
+      const elbow = place(new T.Group(), side * 0.39, -0.73, 0.12);
+      arm.add(elbow);
+      elbows.push(elbow);
+      r("orb", joint, 0, 0.052, 0.033, 0.77, 0.52, 0.76, elbow);
+      r(
+        "carved",
+        raised,
+        side * 0.05,
+        -0.12,
+        0.34,
+        0.85,
+        0.56,
+        1.03,
+        elbow,
+      ).rotation.z = side * 0.1;
+      r("carved", bronze, 0, -0.12, 0.64, 0.87, 0.43, 0.16, elbow);
+      r("carved", engraving, 0, -0.11, 0.734, 0.65, 0.092, 0.06, elbow);
+      const palm = place(new T.Group(), 0, -0.28, 0.86);
+      elbow.add(palm);
+      r("carved", slate, 0, 0.03, 0.015, 0.9, 0.47, 0.73, palm);
+      for (let index = 0; index < 4; index++) {
+        const hinge = place(
+          new T.Group(),
+          (index - 1.5) * 0.178,
+          -0.036,
+          0.285,
         );
-      this.rune(arm, sign * 0.34, -0.68, 1.05, 0.34, glow);
-      const foot = place(new T.Group(), sign * 0.64, 0.25, 0.19);
+        const tip = place(new T.Group(), 0, 0, 0.218);
+        palm.add(hinge);
+        hinge.add(tip);
+        r("carved", raised, 0, 0.01, 0.102, 0.164, 0.205, 0.245, hinge);
+        r("carved", slate, 0, -0.007, 0.093, 0.149, 0.18, 0.214, tip);
+        fingers.push({ hinge, tip, index });
+      }
+      const thumb = r(
+        "carved",
+        raised,
+        side * -0.44,
+        0.03,
+        0.118,
+        0.22,
+        0.25,
+        0.42,
+        palm,
+      );
+      thumb.rotation.y = -side * 0.45;
+      const foot = place(new T.Group(), side * 0.63, 0.25, 0.2);
       root.add(foot);
       feet.push(foot);
-      r("rock", slate, 0, 0.34, 0.03, 1.02, 1.1, 0.99, foot);
-      r("block", raised, 0, 0, 0.36, 0.98, 0.49, 1.14, foot);
-      r("block", bronze, 0, 0.085, 0.83, 0.76, 0.14, 0.18, foot);
-      if (variant === 1 || variant === 2 || variant === 7 || variant === 9) {
-        for (let i = 0; i < 3; i++)
-          r(
-            variant === 7 ? "leaf" : "gem",
-            this.accent,
-            sign * (0.2 + i * 0.2),
-            0.16 + i * 0.24,
-            -0.12,
-            0.25,
-            0.55,
-            0.32,
-            arm,
-          ).rotation.z = -sign * 0.55;
-      }
+      r("carved", slate, 0, 0.32, 0.01, 0.96, 1.03, 0.93, foot);
+      r("carved", raised, 0, 0, 0.37, 1.03, 0.44, 1.22, foot);
+      r("carved", bronze, 0, 0.05, 0.84, 0.77, 0.14, 0.21, foot);
     }
     const ring = r("ring", glow, 0, 0.08, 0, 2.05, 2.05, 2.05, root);
     ring.rotation.x = Math.PI / 2;
@@ -799,6 +944,12 @@ export class GameScene {
       feet,
       eyes,
       brows,
+      lids,
+      elbows,
+      fingers,
+      eyeLight,
+      runeLight,
+      alertBlend: 0,
       glow,
       ring,
       vision,
@@ -867,8 +1018,16 @@ export class GameScene {
     this.scene.background = this.skyTexture(sky);
     this.scene.fog = new T.FogExp2(sky, 0.037);
     this.glowTexture = this.makeGlow();
-    const stoneMap = this.stoneTexture();
-    this.stone = this.mat(wall, { map: stoneMap });
+    this.surfaces ??= sandstone();
+    this.flames = [];
+    const stoneMap = this.surfaces.color;
+    this.stone = this.mat(wall, {
+      map: stoneMap,
+      roughnessMap: this.surfaces.relief,
+      bumpMap: this.surfaces.relief,
+      bumpScale: 0.039,
+      roughness: 0.93,
+    });
     this.trim = this.mat(trim, { map: stoneMap, metalness: 0.23 });
     this.dark = this.mat(new T.Color(wall).multiplyScalar(0.29), {
       map: stoneMap,
@@ -970,6 +1129,63 @@ export class GameScene {
       }
     }
     const archZ = -6.45;
+    const leafTip = this.mat(0x758e37, { roughness: 0.83 });
+    const stalk = this.mat(0x35552d, { roughness: 0.91 });
+    if (level.world === 0 || level.world === 7) {
+      for (const [x, y, length] of [
+        [-5.8, 4.42, 1.23],
+        [-3.15, 4.2, 0.98],
+        [4.68, 4.07, 1.52],
+        [7.35, 4.72, 1.36],
+      ]) {
+        for (let j = 0; j < 3; j++) {
+          const startX = x + (j - 1) * 0.28;
+          const depth = length * (0.7 + j * 0.19);
+          this.mesh("vine", stalk, startX, y, archZ + 0.46, 1.4, depth, 1.1);
+          for (let leaf = 0; leaf < 6; leaf++) {
+            const side = leaf % 2 ? 1 : -1;
+            const l = this.mesh(
+              "leaf",
+              leaf % 3 ? moss : leafTip,
+              startX + side * 0.115,
+              y - (leaf * depth) / 6,
+              archZ + 0.54 + leaf * 0.026,
+              0.235,
+              0.28,
+              0.08,
+            );
+            l.rotation.z = -side * 0.73;
+          }
+        }
+      }
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 12; i++) {
+          const z = -4.9 + i * 0.88;
+          const x = side * (6.73 + (i % 3) * 0.12);
+          this.mesh(
+            "rock",
+            i % 3 ? stalk : moss,
+            x,
+            -0.026,
+            z,
+            0.32,
+            0.085,
+            0.32,
+          );
+          const leaf = this.mesh(
+            "leaf",
+            i % 2 ? leafTip : moss,
+            x + side * 0.13,
+            0.142,
+            z,
+            0.25,
+            0.33,
+            0.22,
+          );
+          leaf.rotation.z = -side * (0.48 + 0.08 * (i % 3));
+        }
+      }
+    }
     for (const x of [-8.9, -6.1, -3.1, 1.4, 4.2, 7.1, 9.1]) {
       const hh = 3.5 + rng() * 2.1;
       for (let i = 0; i < 5; i++)
@@ -1034,6 +1250,22 @@ export class GameScene {
           );
       }
     }
+    const flameOuter = new T.MeshBasicMaterial({
+      color: 0xff7519,
+      transparent: true,
+      opacity: 0.86,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const flameCore = new T.MeshBasicMaterial({
+      color: 0xffec94,
+      transparent: true,
+      opacity: 0.94,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.materials.add(flameOuter);
+    this.materials.add(flameCore);
     const pillar = (x: number, z: number, h: number, lamp: boolean) => {
       this.shadow(this.world, x, z, 1.23, 1.23);
       this.mesh("block", this.dark, x, 0.1, z, 0.81, 0.2, 0.82);
@@ -1043,9 +1275,36 @@ export class GameScene {
       this.mesh("block", this.trim, x, h, z, 0.67, 0.16, 0.67);
       this.rune(this.world, x, h * 0.55, z + 0.29, 0.42, this.runeMat);
       if (lamp) {
-        this.mesh("cylinder", this.dark, x, h + 0.12, z, 0.52, 0.21, 0.52);
-        this.mesh("rock", amber, x, h + 0.34, z, 0.31, 0.46, 0.31);
-        this.glow(this.world, 0xffa43e, x, h + 0.29, z, 2.2, 0.62);
+        this.mesh(
+          "cylinder",
+          this.trim,
+          x,
+          h + 0.13,
+          z,
+          0.57,
+          0.24,
+          0.57,
+        ).rotation.x = Math.PI;
+        this.mesh("ring", this.trim, x, h + 0.26, z, 0.62, 0.58, 1).rotation.x =
+          -Math.PI / 2;
+        this.mesh("disc", amber, x, h + 0.272, z, 0.39, 0.39, 1).rotation.x =
+          -Math.PI / 2;
+        const flame = place(new T.Group(), x, h + 0.45, z);
+        this.world.add(flame);
+        this.mesh("flame", flameOuter, 0, 0, 0, 0.91, 0.58, 0.9, flame);
+        this.mesh(
+          "flame",
+          flameCore,
+          0.015,
+          -0.036,
+          0.075,
+          0.53,
+          0.42,
+          0.52,
+          flame,
+        );
+        this.glow(flame, 0xff9d36, 0, 0.035, 0, 2.25, 0.56);
+        this.flames.push(flame);
       }
     };
     for (const [x, z, h] of [
@@ -1338,18 +1597,19 @@ export class GameScene {
     this.orb = new T.Group();
     this.world.add(this.player);
     this.player.add(this.orb);
-    this.shadow(this.player, 0, 0, 0.82, 0.78);
+    this.shadow(this.player, 0, 0, 0.99, 0.86);
     this.skin = this.mat(color, {
       emissive: color,
-      emissiveIntensity: 1.02,
-      roughness: 0.24,
+      emissiveIntensity: 0.31,
+      roughness: 0.29,
+      metalness: 0.07,
     });
-    this.mesh("orb", this.skin, 0, 0.46, 0, 0.62, 0.64, 0.62, this.orb);
-    this.skin.emissiveIntensity = 0.22;
-    this.skin.roughness = 0.29;
-    this.faces = [this.faceTexture(false), this.faceTexture(true)];
+    this.mesh("orb", this.skin, 0, 0.467, 0, 0.715, 0.685, 0.69, this.orb);
+    this.faces = new Map(
+      glimMoods.map((mood) => [mood, this.faceTexture(mood)]),
+    );
     const faceMat = new T.MeshBasicMaterial({
-      map: this.faces[0],
+      map: this.faces.get("calm"),
       transparent: true,
       depthWrite: false,
       toneMapped: false,
@@ -1359,31 +1619,119 @@ export class GameScene {
       "plane",
       faceMat,
       0,
-      0.472,
-      0.316,
-      0.53,
-      0.48,
+      0.392,
+      0.351,
+      0.245,
+      0.22,
       1,
       this.orb,
     );
     this.face.castShadow = false;
+
     this.arms = [];
-    const boot = this.mat(0x332049, { roughness: 0.54 });
+    this.glimLegs = [];
+    this.glimEyes = [];
+    this.glimBrows = [];
+    const boot = this.mat(0x5a2a24, { roughness: 0.55 });
+    const sole = this.mat(0x291a29, { roughness: 0.85 });
+    const leatherTrim = this.mat(0xa35a31, { roughness: 0.56 });
+    const bootGold = this.mat(0xf4bb4a, { roughness: 0.35, metalness: 0.36 });
+    const dark = this.mat(0x2e182b, { roughness: 0.62 });
+    const white = this.mat(0xfff4d1, {
+      emissive: 0xffe5b6,
+      emissiveIntensity: 0.17,
+      roughness: 0.37,
+    });
+    const iris = this.mat(0x9d481d, {
+      emissive: 0x713314,
+      emissiveIntensity: 0.22,
+      roughness: 0.36,
+    });
+    const shine = this.mat(0xfffcf0, {
+      emissive: 0xffffff,
+      emissiveIntensity: 0.85,
+      roughness: 0.22,
+    });
     for (const sign of [-1, 1]) {
+      const eye = place(new T.Group(), sign * 0.129, 0.536, 0.315);
+      eye.rotation.y = sign * 0.15;
+      this.orb.add(eye);
+      this.glimEyes.push(eye);
+      this.mesh("orb", dark, 0, 0, 0, 0.205, 0.239, 0.096, eye);
+      this.mesh("orb", white, 0, 0.002, 0.021, 0.188, 0.22, 0.1, eye);
+      this.mesh("orb", iris, 0.016, -0.017, 0.062, 0.129, 0.168, 0.059, eye);
+      this.mesh("orb", dark, 0.018, -0.009, 0.085, 0.084, 0.125, 0.044, eye);
+      this.mesh("orb", shine, -0.003, 0.023, 0.106, 0.05, 0.055, 0.022, eye);
+      this.mesh("orb", shine, 0.042, -0.034, 0.109, 0.019, 0.019, 0.014, eye);
+      this.glimBrows.push(
+        this.mesh(
+          "brow",
+          dark,
+          sign * 0.126,
+          0.677,
+          0.282,
+          0.96,
+          0.94,
+          0.88,
+          this.orb,
+        ),
+      );
+
+      const leg = place(new T.Group(), sign * 0.149, 0.168, 0.075);
+      this.orb.add(leg);
+      this.glimLegs.push(leg);
+      leg.rotation.y = sign * 0.13;
+      this.mesh("orb", this.skin, 0, 0.019, -0.018, 0.106, 0.192, 0.111, leg);
+      this.mesh("carved", sole, 0, -0.112, 0.063, 0.224, 0.054, 0.302, leg);
+      this.mesh("carved", boot, 0, -0.06, 0.06, 0.218, 0.145, 0.283, leg);
+      this.mesh("carved", leatherTrim, 0, -0.007, -0.014, 0.2, 0.1, 0.175, leg);
+      this.mesh(
+        "carved",
+        bootGold,
+        sign * 0.036,
+        -0.003,
+        0.084,
+        0.075,
+        0.061,
+        0.034,
+        leg,
+      );
+      this.mesh(
+        "carved",
+        sole,
+        sign * 0.036,
+        -0.003,
+        0.103,
+        0.043,
+        0.033,
+        0.009,
+        leg,
+      );
+
+      const arm = place(new T.Group(), sign * 0.29, 0.405, 0.08);
+      this.orb.add(arm);
       this.mesh(
         "orb",
-        boot,
-        sign * 0.12,
-        0.18,
-        0.1,
-        0.21,
-        0.13,
-        0.23,
-        this.orb,
+        this.skin,
+        sign * 0.061,
+        -0.03,
+        0.086,
+        0.172,
+        0.129,
+        0.168,
+        arm,
       );
-      const arm = place(new T.Group(), sign * 0.25, 0.41, 0.095);
-      this.orb.add(arm);
-      this.mesh("orb", boot, sign * 0.071, 0, 0.06, 0.137, 0.117, 0.132, arm);
+      this.mesh(
+        "orb",
+        this.skin,
+        sign * 0.029,
+        0.021,
+        0.145,
+        0.075,
+        0.083,
+        0.074,
+        arm,
+      );
       this.arms.push(arm);
     }
     this.skinGlow = this.glow(this.orb, color, 0, 0.46, -0.24, 1.91, 0.48);
@@ -1483,10 +1831,13 @@ export class GameScene {
         );
       }
     this.focus.set(0, 0, 0);
+    this.glimLast.set(level.spawn.x, level.spawn.z);
+    this.glimMotion = this.glimExcitement = 0;
     this.shake = 0;
     this.viewTime = 0;
   }
   effect(e: Event) {
+    if (e.type === "collect") this.glimExcitement = 0.6;
     if (e.power && e.power >= 11) {
       const i = this.ringIndex++ % this.rings.length;
       const m = this.rings[i];
@@ -1529,6 +1880,9 @@ export class GameScene {
     for (const mesh of [...this.rings, ...this.bursts]) mesh.visible = false;
     this.shake = 0;
     this.viewTime = 0;
+    this.glimLast.set(this.level.spawn.x, this.level.spawn.z);
+    this.glimMotion = this.glimExcitement = 0;
+    for (const giant of this.giants) giant.alertBlend = 0;
   }
   paint(sim: Simulation, dt: number, playing: boolean, frameTime = dt) {
     this.viewTime += dt;
@@ -1570,19 +1924,82 @@ export class GameScene {
           ? 0.15
           : -0.14;
     } else this.player.scale.setScalar(portrait ? 1.49 : 1.54);
-    this.face.material.map =
-      this.faces[
-        failed || (playing && sim.guardians.some((g) => g.state === "Chasing"))
-          ? 1
-          : 0
-      ];
-    this.face.scale.y = 0.48 * (anim % 5.1 > 4.94 ? 0.2 : 1);
-    this.arms.forEach(
-      (a, i) =>
-        (a.rotation.z =
-          (i ? 1 : -1) *
-          (won ? 1.05 + Math.sin(anim * 5) * 0.34 : failed ? -0.23 : 0.1)),
+    const threat =
+      playing &&
+      sim.guardians.some((g) => g.state === "Chasing" || g.state === "Awake");
+    const heard =
+      playing &&
+      sim.guardians.some(
+        (g) => g.state === "Suspicious" || g.state === "Investigating",
+      );
+    this.glimExcitement = Math.max(0, this.glimExcitement - dt);
+    const mood: GlimMood = won
+      ? "win"
+      : failed
+        ? "fail"
+        : sim.height > 0.25
+          ? "surprised"
+          : threat
+            ? "worried"
+            : this.glimExcitement
+              ? "excited"
+              : heard
+                ? "curious"
+                : sim.hidden || sim.noise >= 20
+                  ? "focused"
+                  : "calm";
+    this.face.material.map = this.faces.get(mood)!;
+    const traveled = Math.hypot(
+      sim.player.x - this.glimLast.x,
+      sim.player.z - this.glimLast.y,
     );
+    this.glimLast.set(sim.player.x, sim.player.z);
+    const speed =
+      playing && !this.reduced
+        ? Math.min(1, traveled / Math.max(0.001, dt * 2.5))
+        : 0;
+    this.glimMotion += (speed - this.glimMotion) * (1 - Math.exp(-dt * 10));
+    const stride = Math.sin(anim * 13.5) * this.glimMotion;
+    const blink = anim % 4.7 > 4.59 ? 0.13 : 1;
+    this.glimEyes.forEach((eye) => {
+      eye.scale.y =
+        blink * (mood === "surprised" ? 1.14 : mood === "focused" ? 0.84 : 1);
+    });
+    this.glimBrows.forEach((brow, j) => {
+      const sign = j ? 1 : -1;
+      brow.position.y =
+        0.676 +
+        (mood === "surprised" || mood === "excited"
+          ? 0.043
+          : mood === "worried"
+            ? 0.025
+            : 0);
+      brow.rotation.z =
+        sign *
+        (mood === "worried" || mood === "fail"
+          ? -0.32
+          : mood === "focused"
+            ? 0.26
+            : 0.11);
+    });
+    this.glimLegs.forEach((leg, j) => {
+      const step = (j ? 1 : -1) * stride;
+      leg.rotation.x = step * 0.48;
+      leg.position.y = 0.168 + Math.max(0, step) * 0.06;
+    });
+    this.arms.forEach((arm, j) => {
+      const sign = j ? 1 : -1;
+      arm.rotation.x = sign * stride * -0.38;
+      arm.rotation.z =
+        sign *
+        (won
+          ? 1.05 + Math.sin(anim * 5) * 0.34
+          : failed
+            ? -0.23
+            : threat
+              ? 0.32
+              : 0.1);
+    });
     this.orb.scale.set(
       sim.hidden ? 0.63 : 1 + Math.sin(anim * 4) * 0.033,
       sim.hidden ? 0.66 : 1 - Math.sin(anim * 4) * 0.04,
@@ -1640,14 +2057,20 @@ export class GameScene {
       g.root.scale.setScalar(scale * (hero || won || failed ? 1.5 : 1.12));
       const active = ["Awake", "Chasing", "Searching"].includes(s.state);
       const alert = s.state !== "Sleeping";
-      const amount = active
+      const intent = active
         ? 1
         : s.state === "Partially awake"
           ? 0.6
           : alert
             ? 0.34
             : 0.02;
-      g.glow.emissiveIntensity = 0.26 + amount * 2.3;
+      const cueAmount = this.cover || hero ? 0.43 : intent;
+      g.alertBlend += (cueAmount - g.alertBlend) * (1 - Math.exp(-dt * 5.3));
+      const amount = this.reduced ? cueAmount : g.alertBlend;
+      g.glow.emissiveIntensity = 0.29 + amount * 2.2;
+      g.eyeLight.emissiveIntensity = 0.52 + amount * 2.0;
+      g.runeLight.emissiveIntensity =
+        1.12 + amount * 1.13 + Math.sin(anim * 2) * 0.12;
       g.head.rotation.x = 0.13 - amount * 0.21 + Math.sin(anim * 1.2) * 0.035;
       g.head.rotation.y = clamp(Math.sin(s.facing) * 0.7, -0.65, 0.65);
       const gait =
@@ -1669,20 +2092,27 @@ export class GameScene {
         foot.position.y = 0.24 + Math.max(0, gait * (j ? -0.16 : 0.16));
       });
       g.eyes.forEach((eye, j) => {
-        eye.scale.y = active
-          ? 0.15
-          : j === 0 || this.cover
-            ? 0.022 + amount * 0.17
-            : 0.014 + amount * 0.042;
+        const open = clamp(
+          (amount - (j ? 0.34 : 0.055)) * (j ? 1.42 : 2.3),
+          0,
+          1,
+        );
+        eye.scale.y = 0.06 + open * 0.94;
+        eye.visible = open > 0.025;
+        g.lids[j].position.y = 0.401 + open * 0.124;
+        g.lids[j].rotation.z = (j ? 1 : -1) * (0.085 + open * 0.13);
+        g.brows[j].position.y = 0.57 + open * 0.098;
+        g.brows[j].rotation.z = (j ? 1 : -1) * (0.07 + amount * 0.16);
+        g.elbows[j].rotation.x =
+          -0.05 - amount * 0.22 + gait * (j ? 0.12 : -0.12);
       });
-      g.brows.forEach((brow, j) => {
-        brow.position.y = 0.52 + amount * (j ? 0.035 : 0.08);
-        brow.rotation.z = (j ? 1 : -1) * (0.17 + amount * 0.17);
-      });
-      if (this.cover || hero) {
-        g.eyes[0].scale.y = hero ? 0.07 + Math.sin(anim * 0.75) * 0.035 : 0.16;
-        if (hero) g.eyes[1].scale.y = 0.035;
-        g.glow.emissiveIntensity = 1.2;
+      for (const { hinge, tip, index } of g.fingers) {
+        const curl =
+          0.24 +
+          (1 - amount) * 0.29 +
+          Math.sin(anim * 1.5 + index * 0.77) * 0.07;
+        hinge.rotation.x = curl;
+        tip.rotation.x = curl * 0.81;
       }
       const scanning = s.state === "Investigating" || s.state === "Searching";
       const cue =
@@ -1712,6 +2142,11 @@ export class GameScene {
       }
       g.ring.visible = scanning || active;
       g.ring.scale.setScalar(1.85 + Math.sin(anim * 3) * 0.18);
+    });
+    this.flames.forEach((flame, index) => {
+      flame.rotation.y = index * 0.8 + Math.sin(anim * 3.2 + index) * 0.32;
+      flame.rotation.z = Math.sin(anim * 5.3 + index * 2.1) * 0.13;
+      flame.scale.y = 1 + Math.sin(anim * 7 + index * 1.7) * 0.13;
     });
     this.motes.rotation.y = anim * 0.013;
     this.motes.position.y = Math.sin(anim * 0.36) * 0.35;

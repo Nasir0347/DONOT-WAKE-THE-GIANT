@@ -36,34 +36,57 @@ const ui = new UI(document.querySelector<HTMLElement>("#interface")!);
 const mount = document.querySelector<HTMLElement>("#scene")!;
 const gameRoot = document.querySelector<HTMLElement>("#game")!;
 let local: StoragePort | undefined;
-try {
-  local = window.localStorage;
-} catch {
-  /* storage disabled */
+if (channel === "standalone") {
+  try {
+    local = window.localStorage;
+  } catch {
+    /* storage disabled */
+  }
 }
-function offerSaveReload(message: string) {
-  if (document.querySelector("#save-status")) return;
+
+function offerSaveReload(message: string, canRetry = false) {
+  document.querySelector("#save-status")?.remove();
   const banner = document.createElement("aside");
   banner.id = "save-status";
   const notice = document.createElement("span");
   notice.setAttribute("role", "status");
   notice.textContent = message;
-  const reload = document.createElement("button");
-  reload.textContent = "Reload";
-  reload.addEventListener("click", () => location.reload());
-  banner.append(notice, reload);
+  const action = document.createElement("button");
+  action.textContent = canRetry ? "Retry save" : "Reload";
+  action.addEventListener("click", () => {
+    if (canRetry) retrySave();
+    else location.reload();
+  });
+  banner.append(notice, action);
   gameRoot.append(banner);
 }
 
-const saves = new SaveStore(local, () =>
-  offerSaveReload(
-    "Cloud save unavailable. Check your progress before continuing.",
-  ),
+function warnBeforeLeaving(event: BeforeUnloadEvent) {
+  event.preventDefault();
+  event.returnValue = true;
+}
+
+const saves = new SaveStore(
+  local,
+  () =>
+    offerSaveReload(
+      saves.canRetryCloud
+        ? "Progress is unsent. Keep this tab open and retry the save."
+        : "Save unavailable. Reload to recover the last saved progress.",
+      saves.canRetryCloud,
+    ),
+  (pending) => {
+    if (pending) window.addEventListener("beforeunload", warnBeforeLeaving);
+    else {
+      window.removeEventListener("beforeunload", warnBeforeLeaving);
+      document.querySelector("#save-status")?.remove();
+    }
+  },
 );
-window.addEventListener("online", () => {
-  if (saves.retryPendingCloud())
-    document.querySelector("#save-status")?.remove();
-});
+function retrySave() {
+  saves.retryPendingCloud();
+}
+window.addEventListener("online", retrySave);
 const audio = new Audio(saves.value.settings);
 const diagnostics = channel === "standalone" && params.has("metrics");
 const cover = channel === "standalone" && params.has("cover");
@@ -762,16 +785,19 @@ async function start() {
     if (diagnostics) performance.mark("dwg:" + name);
   };
   mark("sdk-start");
+  let sdkArrivedLate = false;
   const sdkReady = platform
     .initialize(
       (mute) => {
         audio.platformMute = mute;
         audio.apply();
       },
-      () =>
+      () => {
+        sdkArrivedLate = true;
         offerSaveReload(
-          "CrazyGames is ready. Reload to reconnect your cloud save.",
-        ),
+          "CrazyGames is ready. Reload to restore saved progress. This session’s unsaved progress cannot transfer.",
+        );
+      },
     )
     .then(() => mark("sdk-ready"));
   try {
@@ -786,6 +812,11 @@ async function start() {
   await sdkReady;
   platform.setLoading(true);
   saves.connect(platform.sdk?.data);
+  if (channel !== "standalone" && !platform.sdk?.data && !sdkArrivedLate)
+    offerSaveReload(
+      "CrazyGames save is unavailable. Progress in this session stays in this tab.",
+    );
+
   platform.sdk?.user?.addAuthListener?.(() => {
     saves.suspendCloud();
     offerSaveReload(

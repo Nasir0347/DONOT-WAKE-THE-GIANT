@@ -3,13 +3,14 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { unzipSync } from "fflate";
 const archives = [
   process.env.GIANT_VISUAL_BASELINE,
-  "release/dont-wake-the-giant-standalone.zip",
+  process.env.GIANT_VISUAL_CANDIDATE ??
+    "release/dont-wake-the-giant-standalone.zip",
 ].map((file) => unzipSync(readFileSync(file)));
 const browser = await chromium.launch({
   channel: "chrome",
   args: ["--enable-unsafe-swiftshader"],
 });
-const evidence = "release/phase2-evidence";
+const evidence = process.env.GIANT_VISUAL_OUTPUT ?? "release/phase2-evidence";
 try {
   const pictures = [];
   for (let variant = 0; variant < archives.length; variant++) {
@@ -17,15 +18,28 @@ try {
       viewport: { width: 907, height: 510 },
       deviceScaleFactor: 1,
     });
-    await page.addInitScript(() => {
-      localStorage.setItem(
-        "dwg-save",
-        JSON.stringify({
-          version: 1,
-          settings: { reduced: true, quality: "medium" },
-        }),
-      );
-    });
+    await page.addInitScript((basic) => {
+      const save = JSON.stringify({
+        version: 1,
+        settings: { reduced: true, quality: "medium" },
+      });
+      if (!basic) localStorage.setItem("dwg-save", save);
+      else {
+        window.CrazyGames = {
+          SDK: {
+            init: async () => {},
+            environment: "local",
+            data: { getItem: () => save, setItem: () => {} },
+            game: {
+              loadingStart() {},
+              loadingStop() {},
+              gameplayStart() {},
+              gameplayStop() {},
+            },
+          },
+        };
+      }
+    }, Boolean(process.env.GIANT_VISUAL_CANDIDATE));
     await page.route("https://giant-check.invalid/**", async (route) => {
       const path =
         new URL(route.request().url()).pathname.slice(1) || "index.html";

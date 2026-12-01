@@ -21,7 +21,7 @@ export default defineConfig({
       name: "Chromium",
       use: {
         browserName: "chromium",
-        channel: "chrome",
+        channel: process.env.GIANT_CHROMIUM_CHANNEL ?? "chrome",
         launchOptions: {
           args:
             process.env.GIANT_HARDWARE === "1"

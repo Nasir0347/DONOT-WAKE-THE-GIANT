@@ -225,10 +225,11 @@ export class SaveStore {
   cloud?: StoragePort;
   private cloudSnapshot: string | null = null;
   private cloudSuspended = false;
-  private cloudPending = false;
+  private pending = false;
   constructor(
     private local?: StoragePort,
     private onCloudProblem: () => void = () => {},
+    private onPendingChange: (pending: boolean) => void = () => {},
   ) {
     try {
       this.value = parseSave(local?.getItem(saveKey) ?? null);
@@ -259,30 +260,44 @@ export class SaveStore {
   suspendCloud() {
     this.cloudSuspended = true;
   }
-  retryPendingCloud() {
-    if (!this.cloudPending || this.cloudSuspended) return false;
-    this.flush();
-    return !this.cloudPending && !this.cloudSuspended;
+
+  get canRetryCloud() {
+    return this.pending && Boolean(this.cloud) && !this.cloudSuspended;
   }
+
+  retryPendingCloud() {
+    if (!this.canRetryCloud) return false;
+    this.flush();
+    return !this.pending;
+  }
+
+  private setPending(pending: boolean) {
+    if (this.pending === pending) return;
+    this.pending = pending;
+    this.onPendingChange(pending);
+  }
+
   flush() {
+    if (this.cloudSuspended || (!this.cloud && !this.local)) {
+      this.setPending(true);
+      return;
+    }
     const raw = JSON.stringify(this.value);
-    if (this.cloudSuspended) return;
     try {
       if (this.cloud) {
         if (this.cloud.getItem(saveKey) !== this.cloudSnapshot) {
           this.suspendCloud();
+          this.setPending(true);
           this.onCloudProblem();
           return;
         }
         this.cloud.setItem(saveKey, raw);
         this.cloudSnapshot = raw;
-        this.cloudPending = false;
       } else this.local?.setItem(saveKey, raw);
+      this.setPending(false);
     } catch {
-      if (this.cloud) {
-        this.cloudPending = true;
-        this.onCloudProblem();
-      }
+      this.setPending(true);
+      this.onCloudProblem();
     }
   }
   change(fn: (save: Save) => void) {

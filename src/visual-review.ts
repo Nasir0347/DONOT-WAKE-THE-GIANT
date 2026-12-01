@@ -79,11 +79,17 @@ export function installVisualReview(hooks: Hooks) {
           sim.transition(g, "Searching");
           break;
         }
-        case "catch": {
+        case "catch":
+        case "catch-left":
+        case "catch-airborne": {
           hooks.load(campaign[0]);
           const sim = hooks.current(),
             g = sim.guardians[0];
-          sim.player = { x: g.pos.x + 0.25, z: g.pos.z + 0.37 };
+          sim.player = {
+            x: g.pos.x + (view === "catch-left" ? -0.25 : 0.25),
+            z: g.pos.z + 0.37,
+          };
+          if (view === "catch-airborne") sim.height = 0.38;
           sim.transition(g, "Chasing");
           if (!sim.tryCatch(g))
             throw Error("Fixture did not meet catch eligibility");

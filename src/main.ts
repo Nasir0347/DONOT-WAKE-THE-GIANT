@@ -876,6 +876,10 @@ async function start() {
         ...scene.stats(),
         firstPaint,
         catchAge: sim.catching?.age ?? null,
+        catchVisual:
+          screen === "play" && sim.catching
+            ? scene.catchStats(sim.guardians.indexOf(sim.catching.guardian))
+            : null,
         grip: scene.gripEngaged,
         torch: scene.torchVisible,
         longTasks,

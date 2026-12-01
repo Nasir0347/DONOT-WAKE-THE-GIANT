@@ -7,10 +7,13 @@ const ease = (t: number) => {
   return x * x * (3 - 2 * x);
 };
 export function catchPose(age: number, reduced: boolean) {
+  const reach = ease(age / reachContact);
   return {
-    reach: ease(age / reachContact),
-    grip: ease((age - 0.27) / 0.18),
-    lift: ease((age - reachContact) / 0.32) * (reduced ? 0.18 : 0.39),
+    reach,
+    bend: reach * (reduced ? 0.26 : 0.43),
+    grip: ease((age - 0.31) / 0.19),
+    lift: ease((age - reachContact) / 0.34) * (reduced ? 0.53 : 1),
+    reaction: ease((age - 0.53) / 0.19),
     contact: age >= reachContact,
   };
 }

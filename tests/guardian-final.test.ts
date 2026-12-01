@@ -125,10 +125,15 @@ describe("guardian interaction", () => {
       grip.getWorldPosition(new T.Vector3()).distanceTo(point),
     ).toBeLessThan(0.001);
     expect(catchPose(0, false).contact).toBe(false);
+    expect(catchPose(0, false).bend).toBe(0);
+    expect(catchPose(0.2, false).bend).toBeGreaterThan(0.1);
     expect(catchPose(0.4, false).lift).toBe(0);
     expect(catchPose(0.4, false).contact).toBe(true);
-    expect(catchPose(0.85, false).lift).toBeGreaterThan(
-      catchPose(0.85, true).lift,
+    expect(catchPose(0.74, false).lift).toBeCloseTo(1);
+    expect(catchPose(catchDuration, true).lift).toBeLessThan(0.6);
+    expect(catchPose(catchDuration, false).reaction).toBeCloseTo(1);
+    expect(catchPose(0.37, false).grip).toBeLessThan(
+      catchPose(0.5, false).grip,
     );
   });
 });

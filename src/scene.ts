@@ -139,10 +139,32 @@ export class GameScene {
   private reachSide?: number;
   private armBefore = new T.Quaternion();
   private elbowBefore = new T.Quaternion();
+  private heldArm = new T.Quaternion();
+  private heldElbow = new T.Quaternion();
+  private catchBase = new T.Vector3();
+  private liftTarget = new T.Vector3();
+  private catchRest?: { anim: number; alert: number; yaw: number };
   private lastGrip = new T.Vector3();
   private hasGrip = false;
   get gripEngaged() {
     return this.hasGrip;
+  }
+  catchStats(index: number) {
+    const giant = this.giants[index];
+    const grip =
+      this.hasGrip && this.reachSide !== undefined
+        ? giant.grips[this.reachSide].getWorldPosition(new T.Vector3())
+        : undefined;
+    return {
+      bend: giant.torso.rotation.x,
+      height: this.player.position.y,
+      headPitch: giant.head.rotation.x,
+      headTilt: giant.head.rotation.z,
+      gripError: grip
+        ? this.orb.localToWorld(new T.Vector3(0, 0.467, 0)).distanceTo(grip)
+        : null,
+      grip: grip?.toArray() ?? null,
+    };
   }
   get torchVisible() {
     return this.giants.some((giant) => giant.beam.visible);
@@ -1184,6 +1206,7 @@ export class GameScene {
   }
   load(level: Level, quality: Quality, color: number) {
     this.reachSide = undefined;
+    this.catchRest = undefined;
     this.hasGrip = false;
     this.light?.shadow.dispose();
     for (const g of this.merged) g.dispose();
@@ -2116,6 +2139,7 @@ export class GameScene {
   }
   resetVisuals() {
     this.reachSide = undefined;
+    this.catchRest = undefined;
     this.hasGrip = false;
     this.ringsAge.fill(0);
     this.burstAge.fill(0);
@@ -2330,23 +2354,47 @@ export class GameScene {
             : 0.02;
       const cueAmount = this.cover || hero ? 0.43 : intent;
       g.alertBlend += (cueAmount - g.alertBlend) * (1 - Math.exp(-dt * 5.3));
-      const amount = this.reduced ? cueAmount : g.alertBlend;
+      const liveAmount = this.reduced ? cueAmount : g.alertBlend;
+      const rest = caught
+        ? (this.catchRest ??= {
+            anim,
+            alert: liveAmount,
+            yaw: clamp(Math.sin(s.facing) * 0.42, -0.44, 0.44),
+          })
+        : undefined;
+      const pose = caught ? catchPose(caught.age, this.reduced) : undefined;
+      const amount = rest?.alert ?? liveAmount;
+      const bodyTime = rest?.anim ?? anim;
       g.glow.emissiveIntensity = 0.29 + amount * 2.2;
       g.eyeLight.emissiveIntensity = 0.52 + amount * 2.0;
       g.runeLight.emissiveIntensity =
         1.12 + amount * 1.13 + Math.sin(anim * 2) * 0.12;
       g.head.rotation.x = 0.13 - amount * 0.21 + Math.sin(anim * 1.2) * 0.035;
       g.head.rotation.y = clamp(Math.sin(s.facing) * 0.7, -0.65, 0.65);
+      g.head.rotation.z = 0;
       const gait =
         active || s.state === "Investigating"
-          ? Math.sin(anim * (active ? 9 : 5))
+          ? Math.sin(bodyTime * (active ? 9 : 5))
           : 0;
       g.torso.position.y =
         1.25 +
         amount * 0.22 +
         Math.abs(gait) * 0.13 +
-        Math.sin(anim * 1.2) * 0.03;
+        Math.sin(bodyTime * 1.2) * 0.03 -
+        (pose?.bend ?? 0) * 0.86;
+      g.torso.rotation.x = pose?.bend ?? 0;
       g.torso.rotation.y = clamp(Math.sin(s.facing) * 0.42, -0.44, 0.44);
+      if (caught && pose && rest) {
+        const direction = Math.atan2(
+          caught.at.x - s.pos.x,
+          Math.max(0.08, caught.at.z - s.pos.z),
+        );
+        g.torso.rotation.y = T.MathUtils.lerp(
+          rest.yaw,
+          clamp(direction, -0.66, 0.66),
+          pose.reach,
+        );
+      }
       g.arms.forEach((arm, j) => {
         arm.rotation.x = gait * (j ? -0.22 : 0.22);
         arm.rotation.z = (j ? 1 : -1) * amount * 0.16;
@@ -2429,15 +2477,15 @@ export class GameScene {
           this.quality !== "low" && !this.reduced,
         );
       } else g.beam.visible = false;
-      if (caught) {
-        const pose = catchPose(caught.age, this.reduced);
-        this.target.set(
-          caught.at.x,
-          caught.height + 0.48 + pose.lift,
-          caught.at.z,
-        );
+      if (caught && pose) {
+        const glimCenter = this.player.scale.y * this.orb.scale.y * 0.467;
         if (this.reachSide === undefined) {
           this.reachSide = -1;
+          this.catchBase.set(
+            caught.at.x,
+            this.player.scale.x * this.orb.position.y + glimCenter,
+            caught.at.z,
+          );
           const nearest = caught.at.x < s.pos.x ? 0 : 1;
           for (const side of [nearest, 1 - nearest]) {
             g.arms[side].getWorldPosition(this.hand);
@@ -2447,26 +2495,14 @@ export class GameScene {
               !sim.sight({ x: this.gripAt.x, z: this.gripAt.z }, caught.at)
             )
               continue;
-            this.armBefore.copy(g.arms[side].quaternion);
-            this.elbowBefore.copy(g.elbows[side].quaternion);
-            const canReach = this.guardianEffects.reach(
-              g.arms[side],
-              g.elbows[side],
-              g.palms[side],
-              g.grips[side],
-              this.target,
-              side,
-            );
-            g.arms[side].quaternion.copy(this.armBefore);
-            g.elbows[side].quaternion.copy(this.elbowBefore);
-            if (canReach) {
-              this.reachSide = side;
-              break;
-            }
+            this.reachSide = side;
+            break;
           }
         }
         const side = this.reachSide;
         if (side >= 0) {
+          this.target.copy(this.catchBase);
+          if (this.hasGrip) this.target.lerp(this.liftTarget, pose.lift);
           g.grips[side].getWorldPosition(this.gripAt);
           this.aim.copy(this.gripAt).lerp(this.target, pose.reach);
           this.armBefore.copy(g.arms[side].quaternion);
@@ -2487,14 +2523,19 @@ export class GameScene {
             g.arms[side].getWorldPosition(this.aim);
             const clear =
               sim.sight({ x: this.aim.x, z: this.aim.z }, elbow) &&
-              sim.sight(elbow, { x: this.gripAt.x, z: this.gripAt.z });
+              sim.sight(elbow, this.gripAt) &&
+              (!this.hasGrip || sim.sight(this.lastGrip, this.gripAt));
             if (clear) {
-              for (const finger of g.fingers)
-                if (finger.side === side) {
-                  finger.hinge.rotation.x = 0.15 + 0.83 * pose.grip;
-                  finger.tip.rotation.x = 0.16 + 0.78 * pose.grip;
+              if (pose.contact && this.gripAt.distanceTo(this.target) < 0.025) {
+                if (!this.hasGrip) {
+                  g.torso.localToWorld(
+                    this.liftTarget.set(side ? 0.81 : -0.81, 1.08, 1.32),
+                  );
+                  if (!sim.sight(this.catchBase, this.liftTarget))
+                    this.liftTarget.copy(this.catchBase).y += 0.66;
                 }
-              if (pose.contact && this.gripAt.distanceTo(this.target) < 0.14) {
+                this.heldArm.copy(g.arms[side].quaternion);
+                this.heldElbow.copy(g.elbows[side].quaternion);
                 this.lastGrip.copy(this.gripAt);
                 this.hasGrip = true;
               }
@@ -2503,17 +2544,62 @@ export class GameScene {
               g.elbows[side].quaternion.copy(this.elbowBefore);
             }
           }
-        } else {
-          g.head.rotation.x -= Math.sin(Math.PI * pose.reach) * 0.35;
-          g.arms[0].rotation.x += Math.sin(Math.PI * pose.reach) * 0.27;
+          if (this.hasGrip) {
+            g.arms[side].quaternion.copy(this.heldArm);
+            g.elbows[side].quaternion.copy(this.heldElbow);
+            g.grips[side].getWorldPosition(this.lastGrip);
+          }
+          for (const finger of g.fingers) {
+            if (finger.side !== side) continue;
+            const curl = this.hasGrip ? pose.grip : 0;
+            finger.hinge.rotation.x = T.MathUtils.lerp(
+              finger.hinge.rotation.x,
+              0.12 + 0.74 * curl,
+              pose.reach,
+            );
+            finger.tip.rotation.x = T.MathUtils.lerp(
+              finger.tip.rotation.x,
+              0.11 + 0.72 * curl,
+              pose.reach,
+            );
+          }
         }
+        this.aim.copy(this.hasGrip ? this.lastGrip : this.catchBase);
+        g.torso.worldToLocal(this.aim).sub(g.head.position);
+        const yaw = Math.atan2(this.aim.x, Math.max(0.16, this.aim.z));
+        const pitch = Math.atan2(
+          -this.aim.y + 0.27,
+          Math.max(0.28, Math.hypot(this.aim.x, this.aim.z)),
+        );
+        g.head.rotation.y = T.MathUtils.lerp(
+          g.head.rotation.y,
+          clamp(yaw, -0.66, 0.66),
+          pose.reach,
+        );
+        g.head.rotation.x = T.MathUtils.lerp(
+          g.head.rotation.x,
+          clamp(pitch, -0.2, 0.71),
+          pose.reach,
+        );
         if (this.hasGrip) {
+          g.head.rotation.z = (side ? -1 : 1) * pose.reaction * 0.12;
+          g.eyeLight.emissiveIntensity += pose.reaction * 0.7;
+          for (let eye = 0; eye < 2; eye++) {
+            g.eyes[eye].visible = true;
+            g.eyes[eye].scale.y = 0.78 + pose.reaction * (eye ? 0.34 : 0.12);
+            g.brows[eye].position.y += pose.reaction * (eye ? 0.09 : 0.16);
+            g.brows[eye].rotation.z *= 1 - pose.reaction * 0.76;
+            g.lids[eye].position.y = 0.5 + pose.reaction * 0.06;
+          }
           this.player.position.set(
             this.lastGrip.x,
-            this.lastGrip.y - 0.48,
+            this.lastGrip.y - glimCenter,
             this.lastGrip.z,
           );
           this.orb.position.y = 0;
+        } else {
+          this.orb.position.y =
+            (this.catchBase.y - glimCenter) / this.player.scale.x;
         }
       }
       g.ring.visible = !caught && (scanning || active);

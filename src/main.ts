@@ -20,6 +20,7 @@ import {
 import { GameScene } from "./scene";
 import {
   catchDuration,
+  escapeDuration,
   idle,
   score,
   Simulation,
@@ -94,8 +95,10 @@ function retrySave() {
 }
 window.addEventListener("online", retrySave);
 const audio = new Audio(saves.value.settings);
-const diagnostics = channel === "standalone" && params.has("metrics");
-const cover = channel === "standalone" && params.has("cover");
+const reviewTools =
+  channel === "standalone" && import.meta.env.MODE !== "pages";
+const diagnostics = reviewTools && params.has("metrics");
+const cover = reviewTools && params.has("cover");
 const coverVariant = cover
   ? Math.min(3, Math.max(0, Number(params.get("cover")) || 0))
   : 0;
@@ -754,7 +757,7 @@ function frame(now: number) {
     }
     for (const e of sim.events) {
       scene.effect(e);
-      audio.event(e, sim.player);
+      if (e.type !== "win") audio.event(e, sim.player);
       if (e.text) ui.toast(e.text);
     }
     sim.events.length = 0;
@@ -782,8 +785,15 @@ function frame(now: number) {
       hudTime = 0;
       ui.tick(view());
     }
-    if (sim.outcome && (!sim.catching || sim.catching.age >= catchDuration))
+    if (
+      sim.outcome &&
+      (!sim.catching || sim.catching.age >= catchDuration) &&
+      (sim.outcome !== "win" || sim.escapeAge >= escapeDuration)
+    ) {
+      if (sim.outcome === "win")
+        audio.event({ type: "win", p: sim.player }, sim.player);
       finish();
+    }
   }
   if (screen === "home") audio.update(0, 0, false);
   scene.paint(presentation ?? sim, dt, playing, elapsed);

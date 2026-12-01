@@ -465,9 +465,9 @@ export class UI {
       hint = v.touch
         ? "Drag the joystick. Hold Run to sprint."
         : "Use WASD or arrow keys. Collect crystals to open the portal.";
-    } else if (s.portal && distance(s.player, l.fork.quiet[0]) >= 1.65) {
+    } else if (s.portal) {
       title = "The portal is open";
-      hint = "Follow the glowing arch to escape.";
+      hint = "Walk through the glowing arch to escape.";
     } else if (s.hidden) {
       title = "Hidden from the guardian";
       hint = "Move to leave the alcove.";

@@ -8,13 +8,14 @@ import {
   hazardState,
   hidePost,
   portalPost,
+  playerRadius,
   isDanger,
   quietRouteBlock,
   type Point,
   key,
   type Mode,
 } from "../src/levels";
-import { idle, Simulation } from "../src/simulation";
+import { escapeDuration, idle, Simulation } from "../src/simulation";
 import { SaveStore, unlocked } from "../src/save";
 function walk(sim: Simulation, p: Point) {
   for (let i = 0; i < 130 && !sim.outcome; i++) {
@@ -120,7 +121,11 @@ describe("chamber validation", () => {
           ...level.tiles.filter((t) => quietRouteBlock(t.kind)),
         ],
       });
-      for (const target of [...level.treasures, level.exit]) {
+      for (const target of [
+        ...level.treasures,
+        level.exit,
+        { x: level.exit.x, z: level.exit.z - 1 },
+      ]) {
         const route = routeFinder.route(sim.player, target, (p, from) =>
           sim.canWalkSegment(p, from),
         );
@@ -153,6 +158,57 @@ describe("chamber validation", () => {
     }
   });
 });
+
+it.each(["story", "daily", "endless", "rush"] as const)(
+  "requires a full forward crossing of the unlocked gate in %s",
+  (mode) => {
+    const level = createLevel(4, mode, 17);
+    const { x, z } = level.exit;
+    const plane = z + portalPost.z;
+    const rear = plane - portalPost.halfZ - playerRadius;
+    const make = () =>
+      new Simulation({
+        ...level,
+        spawn: { x, z: z + 1 },
+        treasures: [{ x: x - 1, z: z + 1 }],
+        walls: [],
+        boxes: [],
+        hides: [],
+        guardians: [],
+        tiles: [],
+      });
+    const sim = make();
+    sim.update(0.43, { ...idle, z: -1, sprint: true, jump: true });
+    expect(sim.player.z).toBeGreaterThan(plane);
+    expect(sim.outcome).toBeNull();
+
+    walk(sim, sim.level.treasures[0]);
+    expect(sim.portal).toBe(true);
+    walk(sim, { x, z: plane + 0.17 });
+    expect(sim.outcome).toBeNull();
+    walk(sim, { x, z: plane - 0.12 });
+    expect(sim.player.z).toBeLessThan(plane);
+    expect(sim.player.z).toBeGreaterThan(rear);
+    expect(sim.outcome).toBeNull();
+    walk(sim, { x, z: plane + 0.48 });
+    expect(sim.outcome).toBeNull();
+    walk(sim, { x, z: rear - 0.16 });
+    expect(sim.outcome).toBe("win");
+    expect(sim.player.z).toBeLessThanOrEqual(rear);
+    sim.update(1, idle);
+    sim.update(1, idle);
+    expect(sim.escapeAge).toBe(escapeDuration);
+    expect(sim.events.filter((event) => event.type === "win")).toHaveLength(1);
+
+    const side = make();
+    side.portal = true;
+    side.player = { x: x + 1, z: plane + 0.04 };
+    walk(side, { x: x + 1, z: rear - 0.25 });
+    walk(side, { x, z: rear - 0.25 });
+    walk(side, { x, z: plane + 0.4 });
+    expect(side.outcome).toBeNull();
+  },
+);
 
 it("checks solid centers, playable edges, the locked seal and hide entrances on all campaign missions", () => {
   for (const level of campaign) {

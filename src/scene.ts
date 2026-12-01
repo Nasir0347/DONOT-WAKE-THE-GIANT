@@ -19,7 +19,12 @@ import {
   type Point,
 } from "./levels";
 import { sandstone } from "./sandstone";
-import { visionHalfAngle, type Event, type Simulation } from "./simulation";
+import {
+  escapeDuration,
+  visionHalfAngle,
+  type Event,
+  type Simulation,
+} from "./simulation";
 import {
   catchPose,
   GuardianEffects,
@@ -181,6 +186,7 @@ export class GameScene {
   gateMaterial!: T.MeshStandardMaterial;
   seal!: T.Mesh;
   private glyphAtlas?: T.CanvasTexture;
+  private woodGrain?: T.CanvasTexture;
   private gameplayFog = 0.024;
   skin!: T.MeshStandardMaterial;
   materials = new Set<T.Material>();
@@ -288,6 +294,9 @@ export class GameScene {
     switch (name) {
       case "block":
         g = new RoundedBoxGeometry(1, 1, 1, 1, 0.075);
+        break;
+      case "obstacle":
+        g = new RoundedBoxGeometry(1, 1, 1, 1, 0.035);
         break;
       case "carved": {
         const stone = new RoundedBoxGeometry(1, 1, 1, 2, 0.15);
@@ -1154,6 +1163,41 @@ export class GameScene {
       this.world.add(batch);
     }
   }
+  private crateTexture() {
+    if (this.woodGrain) return this.woodGrain;
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 128;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#553728";
+    ctx.fillRect(0, 0, 128, 128);
+    for (let row = 0; row < 4; row++) {
+      ctx.fillStyle = row % 2 ? "#906448" : "#a37352";
+      ctx.fillRect(9, 11 + row * 27, 110, 25);
+    }
+    ctx.fillStyle = "#c49a6d";
+    ctx.fillRect(9, 9, 110, 8);
+    ctx.fillRect(9, 111, 110, 8);
+    ctx.fillRect(9, 9, 8, 110);
+    ctx.fillRect(111, 9, 8, 110);
+    ctx.fillStyle = "#654733";
+    ctx.fillRect(31, 48, 66, 32);
+    ctx.fillStyle = "#e0bc85";
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(64 + 24 * side, 64);
+      ctx.lineTo(64 + 12 * side, 56);
+      ctx.lineTo(64 + 12 * side, 72);
+      ctx.closePath();
+      ctx.fill();
+    }
+    this.woodGrain = new T.CanvasTexture(canvas);
+    this.woodGrain.colorSpace = T.SRGBColorSpace;
+    this.woodGrain.anisotropy = Math.min(
+      4,
+      this.renderer.capabilities.getMaxAnisotropy(),
+    );
+    return this.woodGrain;
+  }
   private markSurfaces(level: Level) {
     const glyphs = Object.entries(hazardGlyphs);
     if (!this.glyphAtlas) {
@@ -1162,8 +1206,8 @@ export class GameScene {
       const ctx = canvas.getContext("2d")!;
       ctx.fillStyle = "#1f182d";
       ctx.strokeStyle = "#211832";
-      ctx.lineWidth = 3;
-      ctx.font = "bold 31px Segoe UI Symbol, sans-serif";
+      ctx.lineWidth = 3.5;
+      ctx.font = "bold 36px Segoe UI Symbol, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       glyphs.forEach(([, symbol], i) => {
@@ -1174,6 +1218,10 @@ export class GameScene {
       });
       this.glyphAtlas = new T.CanvasTexture(canvas);
       this.glyphAtlas.colorSpace = T.SRGBColorSpace;
+      this.glyphAtlas.anisotropy = Math.min(
+        4,
+        this.renderer.capabilities.getMaxAnisotropy(),
+      );
     }
     const material = new T.MeshBasicMaterial({
       map: this.glyphAtlas,
@@ -1186,7 +1234,10 @@ export class GameScene {
     glyphs.forEach(([kind], i) => {
       const tiles = level.tiles.filter((tile) => tile.kind === kind);
       if (!tiles.length) return;
-      const geometry = new T.PlaneGeometry(1.14, 1.14);
+      const geometry = new T.PlaneGeometry(
+        2 * hazardHalfSize,
+        2 * hazardHalfSize,
+      );
       const uv = geometry.getAttribute("uv");
       for (let j = 0; j < uv.count; j++)
         uv.setXY(
@@ -1246,6 +1297,19 @@ export class GameScene {
       roughness: 0.93,
     });
     this.trim = this.mat(trim, { map: stoneMap, metalness: 0.23 });
+    const stoneFace = new T.Color(wall).lerp(new T.Color(0x68717c), 0.26);
+    const blocker = this.mat(stoneFace.clone().multiplyScalar(0.73), {
+      map: stoneMap,
+      roughness: 0.91,
+    });
+    const coping = this.mat(stoneFace.lerp(new T.Color(0xb6afa0), 0.39), {
+      roughness: 0.83,
+    });
+    const fixture = this.mat(0x625a5b, { roughness: 0.59, metalness: 0.24 });
+    const lockStone = this.mat(0x684c3b, {
+      map: stoneMap,
+      roughness: 0.79,
+    });
     this.dark = this.mat(new T.Color(wall).multiplyScalar(0.29), {
       map: stoneMap,
     });
@@ -1293,7 +1357,7 @@ export class GameScene {
       color: 0xffb257,
       map: this.glowTexture,
       transparent: true,
-      opacity: 0.29,
+      opacity: 0.23,
       depthWrite: false,
       blending: T.AdditiveBlending,
       toneMapped: false,
@@ -1492,10 +1556,9 @@ export class GameScene {
     const pillar = (x: number, z: number, h: number, lamp: boolean) => {
       this.shadow(this.world, x, z, 1.23, 1.23);
       this.mesh("block", this.dark, x, 0.1, z, 0.81, 0.2, 0.82);
-      this.mesh("block", this.trim, x, 0.23, z, 0.73, 0.1, 0.72);
-      this.mesh("block", this.stone, x, h * 0.5, z, 0.53, h, 0.55).rotation.y =
-        0.07;
-      this.mesh("block", this.trim, x, h, z, 0.67, 0.16, 0.67);
+      this.mesh("obstacle", coping, x, 0.23, z, 0.73, 0.1, 0.72);
+      this.mesh("obstacle", blocker, x, h * 0.5, z, 0.53, h, 0.55);
+      this.mesh("obstacle", coping, x, h, z, 0.67, 0.16, 0.67);
       this.rune(this.world, x, h * 0.55, z + 0.29, 0.42, this.runeMat);
       if (lamp) {
         this.mesh(
@@ -1549,7 +1612,7 @@ export class GameScene {
     for (const p of level.walls) {
       this.shadow(this.world, p.x, p.z, 1.35, 1.14);
       this.mesh(
-        "block",
+        "obstacle",
         this.dark,
         p.x,
         0.12,
@@ -1558,26 +1621,17 @@ export class GameScene {
         0.26,
         2 * wallHalfSize,
       );
-      this.mesh(
-        "block",
-        this.stone,
-        p.x,
-        0.41,
-        p.z,
-        0.985,
-        0.49,
-        0.97,
-      ).rotation.y = (rng() - 0.5) * 0.11;
-      this.mesh("block", this.trim, p.x, 0.67, p.z, 0.94, 0.085, 0.93);
+      this.mesh("obstacle", blocker, p.x, 0.41, p.z, 0.965, 0.49, 0.97);
+      this.mesh("obstacle", coping, p.x, 0.67, p.z, 0.94, 0.085, 0.93);
       if (rng() > 0.43)
         this.mesh(
           "rock",
-          this.stone,
+          blocker,
           p.x + 0.2,
           0.72,
           p.z + 0.12,
-          0.47,
-          0.33,
+          0.43,
+          0.19,
           0.46,
         ).rotation.y = rng() * 4;
       this.rune(this.world, p.x, 0.39, p.z + 0.49, 0.31, this.accent);
@@ -1597,8 +1651,8 @@ export class GameScene {
       disc.rotation.x = Math.PI / 2;
       for (const s of [-1, 1]) {
         this.mesh(
-          "block",
-          this.stone,
+          "obstacle",
+          blocker,
           p.x + s * hidePost.x,
           0.44,
           p.z + hidePost.z,
@@ -1648,10 +1702,14 @@ export class GameScene {
       });
     }
     this.batchArchitecture();
+    const wood = this.mat(0xffffff, {
+      map: level.boxes.length ? this.crateTexture() : null,
+      roughness: 0.86,
+    });
     this.boxes = level.boxes.map((p) =>
       this.mesh(
-        "block",
-        this.trim,
+        "obstacle",
+        wood,
         p.x,
         0.36,
         p.z,
@@ -1706,12 +1764,15 @@ export class GameScene {
     };
     for (const p of level.tiles) {
       const color = hazardColors[p.kind];
-      const material = this.mat(color, {
-        metalness: 0.18,
-        roughness: 0.45,
-        emissive: color,
-        emissiveIntensity: 0.18,
-      });
+      const material = this.mat(
+        new T.Color(color).lerp(new T.Color(0x8b8490), 0.18),
+        {
+          metalness: 0.06,
+          roughness: 0.69,
+          emissive: color,
+          emissiveIntensity: 0.18,
+        },
+      );
       const m = this.mesh(
         "block",
         material,
@@ -1726,8 +1787,8 @@ export class GameScene {
       if (p.kind === "boulder" || p.kind === "barrier") {
         const stone = p.kind === "boulder";
         const prop = this.mesh(
-          stone ? "rock" : "block",
-          material,
+          stone ? "rock" : "obstacle",
+          stone ? blocker : lockStone,
           p.x,
           0.35,
           p.z,
@@ -1741,8 +1802,8 @@ export class GameScene {
       }
       if (p.kind === "gear") {
         const blade = this.mesh(
-          "block",
-          this.trim,
+          "obstacle",
+          fixture,
           p.x,
           0.15,
           p.z,
@@ -1773,8 +1834,8 @@ export class GameScene {
     place(this.portal, level.exit.x, 0.055, level.exit.z + portalPost.z);
     this.world.add(this.portal);
     this.seal = this.mesh(
-      "block",
-      this.trim,
+      "obstacle",
+      lockStone,
       0,
       0.43,
       0,
@@ -1783,7 +1844,7 @@ export class GameScene {
       portalSeal.halfZ * 2,
       this.portal,
     );
-    this.rune(this.seal, 0, 0, 0.52, 0.35, this.runeMat);
+    this.rune(this.seal, 0, 0, 0.52, 0.35, coping);
     this.gateMaterial = this.mat(0x546e78, {
       emissive: 0x40f6cf,
       emissiveIntensity: 0.14,
@@ -1818,8 +1879,8 @@ export class GameScene {
     for (let i = 0; i < 11; i++) {
       const a = (i * Math.PI) / 10;
       const b = this.mesh(
-        "block",
-        i % 2 ? this.stone : this.trim,
+        "obstacle",
+        i % 2 ? blocker : coping,
         Math.cos(a) * portalPost.x,
         0.49 + Math.sin(a) * 1.29,
         0,
@@ -1832,8 +1893,8 @@ export class GameScene {
     }
     for (const side of [-1, 1]) {
       this.mesh(
-        "block",
-        this.stone,
+        "obstacle",
+        blocker,
         side * portalPost.x,
         0.28,
         0,
@@ -2318,7 +2379,15 @@ export class GameScene {
     this.seal.visible = !sim.portal;
     this.gateMaterial.opacity = sim.portal ? 0.72 : 0.12;
     this.gateMaterial.emissiveIntensity = sim.portal ? 1.45 : 0.19;
-    this.gate.scale.x = 1.37 + Math.sin(anim * 3.3) * 0.09;
+    const exiting = playing && sim.outcome === "win";
+    const transition = exiting ? sim.escapeAge / escapeDuration : 0;
+    const pulse = Math.sin(Math.PI * transition);
+    this.gate.scale.x = 1.37 + Math.sin(anim * 3.3) * 0.09 + pulse * 0.2;
+    if (exiting) {
+      this.gateMaterial.opacity = 0.72 + pulse * 0.22;
+      this.gateMaterial.emissiveIntensity += pulse * 0.65;
+      if (!this.reduced) this.player.scale.multiplyScalar(1 - transition * 0.4);
+    }
     this.giants.forEach((g, i) => {
       const s = sim.guardians[i];
       const caught =
@@ -2712,7 +2781,7 @@ export class GameScene {
         const average =
           this.samples.slice(-100).reduce((a, b) => a + b, 0) / 100;
         this.slow = average > 24 ? this.slow + 1 : 0;
-        if (this.slow >= 1 && this.pixel > 0.72) {
+        if (this.slow >= 2 && this.pixel > 0.72) {
           this.pixel = Math.max(0.72, this.pixel - 0.12);
           this.renderer.setPixelRatio(this.pixel);
           this.slow = 0;

@@ -80,7 +80,8 @@ test("clears First Light through the live portal and saves the award", async ({
     ["x", -3, "ArrowLeft", -1],
     ["z", -2, "ArrowUp", -1],
     ["x", 4, "ArrowRight", 1],
-    ["z", -3.2, "ArrowUp", -1],
+    ["z", -3.38, "ArrowUp", -1],
+    ["z", -4.04, "ArrowUp", -1],
   ] as const;
   await page.keyboard.down("c");
   try {
@@ -117,6 +118,8 @@ test("clears First Light through the live portal and saves the award", async ({
         },
         [axis, coordinate, key, sign] as const,
       );
+      if (coordinate === -3.38)
+        await expect(page.locator(game)).toHaveAttribute("data-screen", "play");
     }
   } finally {
     await page.keyboard.up("c");

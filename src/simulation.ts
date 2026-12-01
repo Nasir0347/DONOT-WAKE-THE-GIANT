@@ -34,6 +34,7 @@ function playerHitsBox(
   return dx * dx + dz * dz < playerRadius * playerRadius;
 }
 export const catchDuration = 0.85;
+export const escapeDuration = 0.28;
 export const torchHalfAngle = 0.3;
 function rayBox(
   x: number,
@@ -176,6 +177,8 @@ export class Simulation {
   quiet = 0;
   collected = 0;
   bonusCollected = 0;
+  escapeAge = 0;
+  private enteringExit = false;
   bonusRemaining: Set<string>;
   echoes: { at: number; point: Point; power: number }[] = [];
   lastGlass = -Infinity;
@@ -726,6 +729,8 @@ export class Simulation {
   }
   update(dt: number, input: Input) {
     if (this.outcome) {
+      if (this.outcome === "win")
+        this.escapeAge = Math.min(escapeDuration, this.escapeAge + dt);
       if (this.catching && this.catching.age < catchDuration) {
         this.catching.age = Math.min(catchDuration, this.catching.age + dt);
         if (this.catching.age === catchDuration) this.emit("fail");
@@ -788,6 +793,7 @@ export class Simulation {
           ) &&
           ![
             this.level.exit,
+            { x: this.level.exit.x, z: this.level.exit.z - 1 },
             ...this.level.treasures,
             ...this.level.fork.quiet,
             ...this.level.fork.shortcut,
@@ -851,7 +857,12 @@ export class Simulation {
       }
       this.velocity.x = 0;
     }
-    if (!this.blocked(this.player.x, z)) this.player.z = z;
+    if (
+      !this.blocked(this.player.x, z) &&
+      (Math.abs(z - before.z) <= playerRadius ||
+        this.canWalkSegment({ x: this.player.x, z }, this.player))
+    )
+      this.player.z = z;
     else {
       if (sprint && this.impactCooldown <= 0) {
         this.sound(this.player, 16, 8);
@@ -932,10 +943,22 @@ export class Simulation {
       this.guardians.every((g) => distance(g.pos, this.player) > 2)
     )
       this.award("Close Call");
+    const exit = this.level.exit;
+    const plane = exit.z + portalPost.z;
+    const halfOpening = portalPost.x - portalPost.halfX - playerRadius;
+    if (
+      !this.portal ||
+      Math.abs(this.player.x - exit.x) > halfOpening ||
+      this.player.z > plane
+    )
+      this.enteringExit = false;
+    else if (before.z > plane && this.player.z <= plane)
+      this.enteringExit = true;
     if (
       !this.outcome &&
-      this.portal &&
-      distance(this.level.exit, this.player) < 0.87
+      this.enteringExit &&
+      before.z > plane - portalPost.halfZ - playerRadius &&
+      this.player.z <= plane - portalPost.halfZ - playerRadius
     ) {
       this.outcome = "win";
       if (this.peak < 25) this.award("Perfect Sneak");

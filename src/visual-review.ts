@@ -23,7 +23,11 @@ function guideThroughChamber(sim: Simulation) {
       ...level.tiles.filter((tile) => quietRouteBlock(tile.kind)),
     ],
   });
-  for (const target of [...level.treasures, level.exit]) {
+  for (const target of [
+    ...level.treasures,
+    level.exit,
+    { x: level.exit.x, z: level.exit.z - 1 },
+  ]) {
     for (const point of router.route(sim.player, target, (p, from) =>
       sim.canWalkSegment(p, from),
     )) {
@@ -49,6 +53,11 @@ function guideThroughChamber(sim: Simulation) {
 export function installVisualReview(hooks: Hooks) {
   Object.assign(window, {
     giantVisualReview(view: string) {
+      if (/^mission-[1-9]\d{0,2}$/.test(view)) {
+        const level = campaign[Number(view.slice(8)) - 1];
+        if (level) hooks.load(level);
+        return;
+      }
       if (/^world-[0-9]$/.test(view)) {
         hooks.load(campaign[Number(view.at(-1)) * 10]);
         return;

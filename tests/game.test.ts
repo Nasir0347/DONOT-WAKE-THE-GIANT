@@ -129,6 +129,8 @@ describe("fixed-step gameplay", () => {
     }
     expect(sim.remaining.size).toBe(0);
     expect(sim.portal).toBe(true);
+    expect(sim.outcome).toBeNull();
+    travel({ x: sim.level.exit.x, z: sim.level.exit.z - 1 });
     expect(sim.outcome).toBe("win");
     expect(score(sim).stars).toBeGreaterThanOrEqual(2);
   });

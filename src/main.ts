@@ -178,7 +178,7 @@ function show(next: Screen) {
   if (next === "shop") previewSkin = saves.value.skin;
   screen = next;
   resetInput();
-  platform.play(next === "play" && !focusLost);
+  platform.play(next === "play");
   drawUI();
   if (next === "play" && !touch) gameRoot.focus({ preventScroll: true });
   if (next === "win" || next === "final") {
@@ -559,7 +559,6 @@ window.addEventListener("keydown", (e) => {
 window.addEventListener("keyup", (e) => held.delete(inputCode(e)));
 function visibility() {
   focusLost = document.hidden;
-  platform.play(running && screen === "play" && !focusLost);
   resetInput();
   audio.background = focusLost;
   audio.apply();

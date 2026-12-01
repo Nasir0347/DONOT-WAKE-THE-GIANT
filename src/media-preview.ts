@@ -1,11 +1,12 @@
-import { campaign } from "./levels";
+import { campaign, createLevel } from "./levels";
 import { GameScene } from "./scene";
 import { idle, score, Simulation } from "./simulation";
 import "./styles.css";
 
 const mount = document.querySelector<HTMLElement>("#scene")!;
 const scene = new GameScene(mount, true);
-const level = campaign[0];
+const chase = new URLSearchParams(location.search).has("chase");
+const level = chase ? createLevel(1, "rush", 23601) : campaign[0];
 const guide = [
   { x: 0, z: 0 },
   { x: -3, z: 0 },
@@ -14,7 +15,7 @@ const guide = [
   { x: 4, z: -3.15 },
 ];
 const fps = 24;
-const clipFrames = 396;
+const clipFrames = chase ? 216 : 396;
 const step = 1 / 60;
 
 function drawHud(
@@ -31,7 +32,7 @@ function drawHud(
   ctx.fillRect(0, 0, width, 140);
   ctx.font = "800 27px Segoe UI, sans-serif";
   ctx.fillStyle = "#ffe095";
-  ctx.fillText("Level 1", 30, 48);
+  ctx.fillText(chase ? "Giant Rush" : "Level 1", 30, 48);
   ctx.font = "700 20px Segoe UI, sans-serif";
   ctx.fillStyle = "#f8efff";
   ctx.fillText("Forgotten Temple", 30, 78);
@@ -40,7 +41,7 @@ function drawHud(
     : sim.collected + " / " + sim.level.treasures.length + " crystals";
   ctx.textAlign = "right";
   ctx.fillStyle = "#96f2ff";
-  ctx.fillText(caption, width - 30, 48);
+  ctx.fillText(chase ? sim.guardians[0].state : caption, width - 30, 48);
   const noise = Math.round(sim.noise);
   ctx.fillStyle = "#eae1fb";
   ctx.fillText("Noise " + noise + "%", width - 30, 78);
@@ -119,6 +120,7 @@ async function record() {
   let point = 0,
     accumulator = 0,
     wonAt = -1;
+  let pursuedFrames = 0;
   for (let frame = 0; frame < clipFrames; frame++) {
     if (encoderError) throw encoderError;
     if (!sim.outcome && frame >= 6) {
@@ -134,7 +136,9 @@ async function record() {
             ...idle,
             x: x / scale,
             z: z / scale,
-            sneak: !(point === 0 && sim.player.z < 1.8 && sim.player.z > 0.55),
+            sneak:
+              !chase &&
+              !(point === 0 && sim.player.z < 1.8 && sim.player.z > 0.55),
           });
           accumulator -= step;
         }
@@ -150,6 +154,11 @@ async function record() {
         });
       }
     }
+    if (
+      sim.guardians.some((guardian) => guardian.state === "Chasing") &&
+      !sim.outcome
+    )
+      pursuedFrames++;
     scene.paint(sim, 1 / fps, !sim.outcome);
     ctx.drawImage(source, 0, 0);
     drawHud(ctx, sim, width);
@@ -166,10 +175,15 @@ async function record() {
   }
   await encoder.flush();
   encoder.close();
-  if (wonAt < 0 || clipFrames - wonAt < 24 || packets.length !== clipFrames)
+  if (
+    (!chase && (wonAt < 0 || clipFrames - wonAt < 24)) ||
+    (chase && pursuedFrames < 24) ||
+    packets.length !== clipFrames
+  )
     throw Error(
       JSON.stringify({
         wonAt,
+        pursuedFrames,
         frames: packets.length,
         outcome: sim.outcome,
         x: sim.player.x,
@@ -192,6 +206,7 @@ async function record() {
     sizes: packets.map((p) => p.length),
     codec: config.codec,
     wonAt,
+    pursuedFrames,
   };
 }
 

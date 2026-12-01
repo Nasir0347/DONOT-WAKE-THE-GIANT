@@ -8,6 +8,7 @@ const out = resolve(process.env.GIANT_HD_OUTPUT ?? "release/hd-staging");
 const ffmpeg =
   process.env.GIANT_FFMPEG ??
   resolve("node_modules/@ffmpeg-installer/win32-x64/ffmpeg.exe");
+const chase = new URL(base).searchParams.has("chase");
 const wanted = process.argv.includes("--portrait")
   ? [["portrait", 720]]
   : process.argv.includes("--landscape")
@@ -77,6 +78,17 @@ try {
       packetPath,
       avc ? Buffer.from(video.data, "base64") : ivf(video),
     );
+    if (chase) {
+      console.log(
+        JSON.stringify({
+          orientation,
+          frames: video.sizes.length,
+          pursuedFrames: video.pursuedFrames,
+          codec: video.codec,
+        }),
+      );
+      continue;
+    }
     const cover = join(out, `cover-${orientation}.png`);
     if (!readFileSync(cover).length) throw Error("Missing selected cover");
     const file = join(out, `preview-${orientation}.mp4`);

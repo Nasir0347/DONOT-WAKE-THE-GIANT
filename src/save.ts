@@ -233,10 +233,17 @@ export class SaveStore {
   connect(cloud?: StoragePort) {
     if (!cloud) return;
     try {
-      const remote = parseSave(cloud.getItem(saveKey));
-      if (remote.updated > this.value.updated) this.value = remote;
+      const raw = cloud.getItem(saveKey);
       this.cloud = cloud;
-      if (this.value.updated) this.flush();
+      if (raw !== null) {
+        const stored = obj(JSON.parse(raw));
+        if (stored.version !== 0 && stored.version !== 1) {
+          throw Error("Unrecognized CrazyGames save format");
+        }
+        this.value = parseSave(raw);
+      } else if (JSON.stringify(this.value) !== JSON.stringify(newSave())) {
+        this.flush();
+      }
     } catch {
       this.cloud = undefined;
     }
@@ -244,14 +251,9 @@ export class SaveStore {
   flush() {
     const raw = JSON.stringify(this.value);
     try {
-      this.local?.setItem(saveKey, raw);
+      (this.cloud ?? this.local)?.setItem(saveKey, raw);
     } catch {
-      /* restricted local storage */
-    }
-    try {
-      this.cloud?.setItem(saveKey, raw);
-    } catch {
-      /* local copy remains available */
+      /* Keep session progress in memory when saving is unavailable. */
     }
   }
   change(fn: (save: Save) => void) {

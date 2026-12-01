@@ -43,6 +43,17 @@ test("extracted ZIPs load and handle SDK availability", async ({
     await expect(
       page.getByRole("complementary", { name: "Quick controls" }),
     ).toBeVisible();
+    if (mode === "full") {
+      await page.evaluate(() => {
+        Object.defineProperty(document, "hidden", {
+          configurable: true,
+          value: true,
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+        Reflect.deleteProperty(document, "hidden");
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+    }
     await page.getByRole("button", { name: "Pause game" }).click();
     await expect(
       page.getByRole("heading", { name: "Chamber paused" }),

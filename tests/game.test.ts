@@ -194,6 +194,48 @@ describe("save transactions", () => {
     expect(after.value.settings.music).toBe(38);
     expect(unlocked(after.value)).toBe(2);
   });
+  it("preserves existing SDK progress when the browser has a newer save", () => {
+    const local = {
+      getItem: () => '{"version":1,"updated":500,"coins":4}',
+      setItem: vi.fn(),
+    };
+    const cloud = {
+      getItem: () => '{"version":1,"updated":12,"stars":{"1":3},"coins":70}',
+      setItem: vi.fn(),
+    };
+    const store = new SaveStore(local);
+    store.connect(cloud);
+    expect(unlocked(store.value)).toBe(2);
+    expect(cloud.setItem).not.toHaveBeenCalled();
+    store.story(2, 2, 10);
+    expect(cloud.setItem).toHaveBeenCalledOnce();
+    expect(local.setItem).not.toHaveBeenCalled();
+  });
+
+  it("migrates meaningful legacy saves only when the SDK key is absent", () => {
+    const cloud = { getItem: () => null, setItem: vi.fn() };
+    new SaveStore().connect(cloud);
+    expect(cloud.setItem).not.toHaveBeenCalled();
+    const store = new SaveStore({
+      getItem: () => '{"version":0,"currency":19,"stars":{"1":2}}',
+      setItem: vi.fn(),
+    });
+    store.connect(cloud);
+    const migrated = parseSave(cloud.setItem.mock.calls[0][1]);
+    expect(migrated.coins).toBe(19);
+    expect(unlocked(migrated)).toBe(2);
+  });
+
+  it("leaves corrupt SDK data untouched and keeps the browser fallback", () => {
+    const cloud = { getItem: () => "{", setItem: vi.fn() };
+    const local = { getItem: () => null, setItem: vi.fn() };
+    const store = new SaveStore(local);
+    store.connect(cloud);
+    store.story(1, 3, 70);
+    expect(cloud.setItem).not.toHaveBeenCalled();
+    expect(local.setItem).toHaveBeenCalledOnce();
+  });
+
   it("falls back to memory when browser storage throws", () => {
     const s = new SaveStore({
       getItem: () => {

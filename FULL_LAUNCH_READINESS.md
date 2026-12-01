@@ -1,0 +1,15 @@
+# Full Launch SDK checklist
+
+| Item                                                     | Status     | Evidence and gate                                                                                                                                             |
+| -------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Basic versus Full separation                             | PASS       | `src/platform.ts` gates ads to Full. Build manifests list separate packages.                                                                                  |
+| SDK v3 initialization and playable gameplay event        | PASS       | Local packaged mock checks initialize, loading and gameplay event order and aborted SDK fallback.                                                             |
+| Account integration applicability                        | PASS       | Source review finds single-player game with leaderboard-free local modes and no external account or login. Applicable cloud-save path is SDK Data.            |
+| Data Module ownership and migration                      | PASS       | Candidate unit tests cover existing SDK save authority, legacy migration and corrupt data. Real guest and signed-in cross-device scenarios remain NOT TESTED. |
+| SDK mute and ad lifecycle                                | PASS       | Source wiring and unit mock cover the callback handling. Verify media, gameplay and focus through official test ads.                                          |
+| Completion reporting                                     | PASS       | Source reports chamber completion through the optional SDK progress API. Portal receipt remains NOT TESTED.                                                   |
+| Ads success, no-fill, AdBlock and restoration in QA Tool | NOT TESTED | Requires official Full candidate preview with test ads.                                                                                                       |
+| Official domains, CrazyGames app and iframe permissions  | NOT TESTED | Loopback iframe coverage cannot verify actual platform configuration. Confirm desktop, Android, iOS and region variants in official preview.                  |
+| Basic Launch KPI gate and invitation                     | NOT TESTED | Owner dashboard evidence and CrazyGames decision pending.                                                                                                     |
+
+Optional rewards remain on eligible story win screens. The original progression and cosmetic purchases work through earned shards. Verify the opt-out path, no-fill and reward idempotency using the official QA Tool. [Technical requirements](https://docs.crazygames.com/requirements/technical/) · [Advertisements](https://docs.crazygames.com/requirements/ads/) · [SDK Data Module](https://docs.crazygames.com/sdk/data/)

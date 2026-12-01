@@ -1,7 +1,23 @@
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { active, key, random, themes, type Level, type Point } from "./levels";
+import {
+  active,
+  crateHalfSize,
+  hazardHalfSize,
+  hazardState,
+  hidePost,
+  isDanger,
+  key,
+  portalPost,
+  portalSeal,
+  random,
+  themes,
+  wallHalfSize,
+  type Hazard,
+  type Level,
+  type Point,
+} from "./levels";
 import { sandstone } from "./sandstone";
 import { visionHalfAngle, type Event, type Simulation } from "./simulation";
 export type Quality = "auto" | "low" | "medium" | "high";
@@ -24,6 +40,37 @@ const place = <M extends T.Object3D>(
   return mesh;
 };
 const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
+const chamberLighting = [
+  [0xffdfaf, 0xd8edff, 0x8e694e, 2.2, 0.024],
+  [0xe8d5ff, 0xd8dcff, 0x786298, 2.65, 0.021],
+  [0xdff4ff, 0xd3ecff, 0x799db7, 2.52, 0.023],
+  [0xffbc86, 0xffdbb9, 0x9c6350, 2.36, 0.025],
+  [0xffd999, 0xf0e1ca, 0x9a7958, 2.4, 0.023],
+  [0xdfd5ff, 0xc9d8ff, 0x77739c, 2.85, 0.019],
+  [0xe3f2ff, 0xe8f5ff, 0x91aaba, 2.44, 0.025],
+  [0xf0dfaa, 0xc7efdf, 0x74917a, 2.52, 0.022],
+  [0xffd8f1, 0xe0d7ff, 0x8c6c9d, 2.63, 0.022],
+  [0xffdea1, 0xefe0dc, 0xa18174, 2.47, 0.024],
+] as const;
+const hazardGlyphs: Record<Hazard, string> = {
+  glass: "ϟ",
+  resonance: "◎",
+  ice: "❄",
+  snow: "·",
+  crack: "⚡",
+  lava: "≈",
+  bridge: "≡",
+  gear: "✣",
+  barrier: "⊗",
+  shadow: "◒",
+  lantern: "✦",
+  vanish: "◇",
+  wind: "↝",
+  moss: "∴",
+  boulder: "●",
+  vines: "⌇",
+};
+
 const cosmeticKind: Record<number, string> = {
   0xffaf50: "crown",
   0x3ded93: "crest",
@@ -82,6 +129,9 @@ export class GameScene {
   portal = new T.Group();
   gate!: T.Mesh;
   gateMaterial!: T.MeshStandardMaterial;
+  seal!: T.Mesh;
+  private glyphAtlas?: T.CanvasTexture;
+  private gameplayFog = 0.024;
   skin!: T.MeshStandardMaterial;
   materials = new Set<T.Material>();
   geometry = new Map<string, T.BufferGeometry>();
@@ -1026,6 +1076,56 @@ export class GameScene {
       this.world.add(batch);
     }
   }
+  private markSurfaces(level: Level) {
+    const glyphs = Object.entries(hazardGlyphs);
+    if (!this.glyphAtlas) {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 256;
+      const ctx = canvas.getContext("2d")!;
+      ctx.fillStyle = "#1f182d";
+      ctx.strokeStyle = "#211832";
+      ctx.lineWidth = 3;
+      ctx.font = "bold 31px Segoe UI Symbol, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      glyphs.forEach(([, symbol], i) => {
+        const x = (i % 4) * 64,
+          y = Math.floor(i / 4) * 64;
+        ctx.strokeRect(x + 6, y + 6, 52, 52);
+        ctx.fillText(symbol, x + 32, y + 33);
+      });
+      this.glyphAtlas = new T.CanvasTexture(canvas);
+      this.glyphAtlas.colorSpace = T.SRGBColorSpace;
+    }
+    const material = new T.MeshBasicMaterial({
+      map: this.glyphAtlas,
+      alphaTest: 0.5,
+      toneMapped: false,
+    });
+    this.materials.add(material);
+    const origin = new T.Object3D();
+    origin.rotation.x = -Math.PI / 2;
+    glyphs.forEach(([kind], i) => {
+      const tiles = level.tiles.filter((tile) => tile.kind === kind);
+      if (!tiles.length) return;
+      const geometry = new T.PlaneGeometry(1.14, 1.14);
+      const uv = geometry.getAttribute("uv");
+      for (let j = 0; j < uv.count; j++)
+        uv.setXY(
+          j,
+          ((i % 4) + uv.getX(j)) / 4,
+          (3 - Math.floor(i / 4) + uv.getY(j)) / 4,
+        );
+      this.merged.push(geometry);
+      const marks = new T.InstancedMesh(geometry, material, tiles.length);
+      tiles.forEach((tile, j) => {
+        origin.position.set(tile.x, 0.076, tile.z);
+        origin.updateMatrix();
+        marks.setMatrixAt(j, origin.matrix);
+      });
+      this.world.add(marks);
+    });
+  }
   load(level: Level, quality: Quality, color: number) {
     this.light?.shadow.dispose();
     for (const g of this.merged) g.dispose();
@@ -1074,7 +1174,10 @@ export class GameScene {
       emissiveIntensity: 0.34,
       metalness: 0.22,
     });
-    this.light = new T.DirectionalLight(0xffd79a, 3.65);
+    const [keyLight, skyFill, bounce, fillPower, fog] =
+      chamberLighting[level.world];
+    this.gameplayFog = fog;
+    this.light = new T.DirectionalLight(keyLight, 3.55);
     place(this.light, -3, 9, 6);
     this.light.castShadow = true;
     Object.assign(this.light.shadow.camera, {
@@ -1087,7 +1190,10 @@ export class GameScene {
     });
     this.light.shadow.mapSize.set(1024, 1024);
     this.light.shadow.bias = -0.00045;
-    this.world.add(this.light, new T.HemisphereLight(0xdfe9ff, 0x765244, 2.1));
+    this.world.add(
+      this.light,
+      new T.HemisphereLight(skyFill, bounce, fillPower),
+    );
     const rim = new T.DirectionalLight(
       level.world === 0 ? 0x7aa9ff : rune,
       3.05,
@@ -1266,7 +1372,7 @@ export class GameScene {
         dummy.scale.set(0.986, 0.2, 0.986);
         dummy.updateMatrix();
         grid.setMatrixAt(k, dummy.matrix);
-        grid.setColorAt(k++, new T.Color().setScalar(0.64 + rng() * 0.49));
+        grid.setColorAt(k++, new T.Color().setScalar(0.76 + rng() * 0.34));
       }
     this.world.add(grid);
     for (const side of [-1, 1]) {
@@ -1344,24 +1450,33 @@ export class GameScene {
       }
     };
     for (const [x, z, h] of [
-      [-6.4, -5.3, 2.4],
-      [-3.7, -5.45, 2.8],
-      [1.5, -5.45, 2.62],
-      [6.4, -5.3, 2.5],
-      [-6.47, 3.8, 1.27],
-      [6.47, 3.8, 1.27],
-      [-5.8, 4.9, 0.6],
-      [5.8, 4.9, 0.6],
+      [-6.7, -6.12, 2.4],
+      [-3.7, -6.18, 2.8],
+      [1.5, -6.18, 2.62],
+      [6.7, -6.12, 2.5],
+      [-7.18, 3.8, 1.27],
+      [7.18, 3.8, 1.27],
+      [-7.35, 5.22, 0.6],
+      [7.35, 5.22, 0.6],
     ])
       pillar(x, z, h, true);
     for (let i = -6; i <= 6; i++) {
-      this.mesh("block", this.dark, i, 0.36, -5.38, 0.98, 0.79, 0.43);
+      this.mesh("block", this.dark, i, 0.36, -5.73, 0.98, 0.79, 0.43);
       if (i % 2 === 0)
-        this.mesh("block", this.stone, i, 0.91, -5.46, 0.83, 0.4, 0.36);
+        this.mesh("block", this.stone, i, 0.91, -5.83, 0.83, 0.4, 0.36);
     }
     for (const p of level.walls) {
       this.shadow(this.world, p.x, p.z, 1.35, 1.14);
-      this.mesh("block", this.dark, p.x, 0.12, p.z, 1, 0.26, 1);
+      this.mesh(
+        "block",
+        this.dark,
+        p.x,
+        0.12,
+        p.z,
+        2 * wallHalfSize,
+        0.26,
+        2 * wallHalfSize,
+      );
       this.mesh(
         "block",
         this.stone,
@@ -1403,20 +1518,20 @@ export class GameScene {
         this.mesh(
           "block",
           this.stone,
-          p.x + s * 0.38,
+          p.x + s * hidePost.x,
           0.44,
-          p.z - 0.22,
-          0.19,
+          p.z + hidePost.z,
+          2 * hidePost.halfX,
           0.85,
-          0.36,
+          2 * hidePost.halfZ,
         );
         this.mesh(
           "block",
           this.trim,
-          p.x + s * 0.37,
+          p.x + s * hidePost.x,
           0.82,
-          p.z - 0.2,
-          0.28,
+          p.z + hidePost.z,
+          0.26,
           0.13,
           0.43,
         );
@@ -1444,16 +1559,25 @@ export class GameScene {
           point.x,
           0.074,
           point.z,
-          0.13,
+          material === quietMarker ? 0.12 : 0.22,
           0.025,
-          0.29,
+          material === quietMarker ? 0.29 : 0.22,
         );
         mark.rotation.y = Math.atan2(next.x - point.x, next.z - point.z);
       });
     }
     this.batchArchitecture();
     this.boxes = level.boxes.map((p) =>
-      this.mesh("block", this.trim, p.x, 0.36, p.z, 0.74, 0.72, 0.74),
+      this.mesh(
+        "block",
+        this.trim,
+        p.x,
+        0.36,
+        p.z,
+        2 * crateHalfSize,
+        0.72,
+        2 * crateHalfSize,
+      ),
     );
     const treasureCrystal = this.mat(0x54dfff, {
       emissive: 0x09b8ff,
@@ -1477,9 +1601,9 @@ export class GameScene {
     );
     if (level.decoys) {
       const p = level.bait;
-      this.mesh("cylinder", this.trim, p.x, 0.13, p.z, 0.64, 0.26, 0.64);
-      this.mesh("gem", this.runeMat, p.x, 0.46, p.z, 0.39, 0.62, 0.39);
-      this.glow(this.world, rune, p.x, 0.48, p.z, 1.44);
+      this.mesh("cylinder", this.trim, p.x, 0.05, p.z, 0.66, 0.1, 0.66);
+      this.mesh("gem", this.runeMat, p.x, 0.105, p.z, 0.32, 0.09, 0.32);
+      this.glow(this.world, rune, p.x, 0.15, p.z, 1.17);
     }
     const hazardColors = {
       glass: 0x7ee9e9,
@@ -1502,20 +1626,20 @@ export class GameScene {
     for (const p of level.tiles) {
       const color = hazardColors[p.kind];
       const material = this.mat(color, {
-        metalness: 0.27,
+        metalness: 0.18,
         roughness: 0.45,
         emissive: color,
         emissiveIntensity: 0.18,
       });
       const m = this.mesh(
-        p.kind === "gear" ? "cylinder" : "block",
+        "block",
         material,
         p.x,
         0.012,
         p.z,
-        0.94,
+        2 * hazardHalfSize,
         0.095,
-        0.94,
+        2 * hazardHalfSize,
       );
       this.tileMeshes.set(key(p), m);
       if (p.kind === "boulder" || p.kind === "barrier") {
@@ -1534,6 +1658,21 @@ export class GameScene {
         prop.castShadow = false;
         this.trapProps.set(key(p), prop);
       }
+      if (p.kind === "gear") {
+        const blade = this.mesh(
+          "block",
+          this.trim,
+          p.x,
+          0.15,
+          p.z,
+          0.76,
+          0.12,
+          0.15,
+        );
+        blade.visible = false;
+        blade.castShadow = false;
+        this.trapProps.set(key(p), blade);
+      }
       if (p.kind === "resonance" || p.kind === "lantern") {
         this.mesh(
           p.kind === "resonance" ? "gem" : "rock",
@@ -1546,24 +1685,24 @@ export class GameScene {
           0.31,
         );
         this.glow(this.world, color, p.x, 0.45, p.z, 1.45, 0.48);
-      } else {
-        for (let i = -1; i <= 1; i++)
-          this.mesh(
-            "block",
-            this.dark,
-            i * 0.19,
-            0.51,
-            0,
-            0.075,
-            0.08,
-            0.68,
-            m,
-          ).rotation.y = 0.43;
       }
     }
+    this.markSurfaces(level);
     this.portal = new T.Group();
-    place(this.portal, level.exit.x, 0.055, level.exit.z);
+    place(this.portal, level.exit.x, 0.055, level.exit.z + portalPost.z);
     this.world.add(this.portal);
+    this.seal = this.mesh(
+      "block",
+      this.trim,
+      0,
+      0.43,
+      0,
+      portalSeal.halfX * 2,
+      0.84,
+      portalSeal.halfZ * 2,
+      this.portal,
+    );
+    this.rune(this.seal, 0, 0, 0.52, 0.35, this.runeMat);
     this.gateMaterial = this.mat(0x546e78, {
       emissive: 0x40f6cf,
       emissiveIntensity: 0.14,
@@ -1578,7 +1717,7 @@ export class GameScene {
       0,
       0.91,
       0,
-      1.4,
+      1.02,
       1.8,
       1,
       this.portal,
@@ -1600,10 +1739,10 @@ export class GameScene {
       const b = this.mesh(
         "block",
         i % 2 ? this.stone : this.trim,
-        Math.cos(a) * 0.83,
+        Math.cos(a) * portalPost.x,
         0.49 + Math.sin(a) * 1.29,
         0,
-        0.36,
+        2 * portalPost.halfX,
         0.4,
         0.44,
         this.portal,
@@ -1614,17 +1753,24 @@ export class GameScene {
       this.mesh(
         "block",
         this.stone,
-        side * 0.83,
+        side * portalPost.x,
         0.28,
         0,
-        0.35,
+        2 * portalPost.halfX,
         0.56,
-        0.44,
+        2 * portalPost.halfZ,
         this.portal,
       );
-      this.rune(this.portal, side * 0.83, 0.38, 0.25, 0.33, this.runeMat);
+      this.rune(
+        this.portal,
+        side * portalPost.x,
+        0.38,
+        0.25,
+        0.33,
+        this.runeMat,
+      );
     }
-    this.mesh("ring", this.accent, 0, 0.89, 0.14, 1.33, 1.72, 1, this.portal);
+    this.mesh("ring", this.accent, 0, 0.89, 0.14, 1.02, 1.72, 1, this.portal);
     this.glow(this.portal, rune, 0, 1.47, 0, 2.8, 0.2);
     this.giants = level.guardians.map((p, i) =>
       this.makeGuardian(p, level.world, i),
@@ -2054,30 +2200,39 @@ export class GameScene {
     for (const [id, m] of this.tileMeshes) {
       const tile = sim.tiles.get(id)!;
       const mat = m.material as T.MeshStandardMaterial;
-      mat.emissiveIntensity = active(tile, sim.time)
-        ? tile.kind === "gear" ||
-          tile.kind === "lava" ||
-          tile.kind === "barrier"
-          ? 0.9
-          : 0.39
-        : sim.broken.has(id)
-          ? 0.03
-          : 0.21;
+      const phase = isDanger(tile.kind) ? hazardState(tile, sim.time) : "idle";
+      mat.emissiveIntensity =
+        phase === "active"
+          ? 1.18
+          : phase === "warning"
+            ? this.reduced
+              ? 0.66
+              : 0.56 + Math.sin(sim.time * 21) * 0.19
+            : phase === "recovery"
+              ? 0.31
+              : sim.broken.has(id)
+                ? 0.07
+                : 0.23;
+      if (phase === "warning") mat.emissive.setHex(0xffba63);
+      else mat.emissive.copy(mat.color);
       const prop = this.trapProps.get(id);
       if (prop) {
         const danger = active(tile, sim.time);
         prop.visible = danger;
+        if (danger && tile.kind === "gear")
+          prop.rotation.y = this.reduced ? 0.52 : sim.time * 8;
         if (danger && tile.kind === "boulder") {
           const roll = (((sim.time + tile.phase) % 4) - 2.5) / 1.5;
           prop.position.x = tile.x + (this.reduced ? 0 : (roll - 0.5) * 0.62);
           prop.rotation.z = this.reduced ? 0 : -roll * 3.1;
         }
       }
-      if (tile.kind === "gear") m.rotation.y = anim * 1.38;
+
       if (tile.kind === "vanish" || tile.kind === "bridge")
         m.position.y = active(tile, sim.time) ? -0.065 : 0.012;
     }
-    this.gateMaterial.opacity = sim.portal ? 0.66 : 0.16;
+    this.seal.visible = !sim.portal;
+    this.gateMaterial.opacity = sim.portal ? 0.72 : 0.12;
     this.gateMaterial.emissiveIntensity = sim.portal ? 1.45 : 0.19;
     this.gate.scale.x = 1.37 + Math.sin(anim * 3.3) * 0.09;
     this.giants.forEach((g, i) => {
@@ -2095,11 +2250,19 @@ export class GameScene {
         s.state === "Awake" || s.state === "Chasing" || s.state === "Searching";
       const alert = s.state !== "Sleeping";
       const intent = active
-        ? 1
+        ? s.state === "Chasing"
+          ? 1
+          : s.state === "Searching"
+            ? 0.88
+            : 0.74
         : s.state === "Partially awake"
           ? 0.6
           : alert
-            ? 0.34
+            ? s.state === "Investigating"
+              ? 0.52
+              : s.state === "Returning to sleep"
+                ? 0.16
+                : 0.34
             : 0.02;
       const cueAmount = this.cover || hero ? 0.43 : intent;
       g.alertBlend += (cueAmount - g.alertBlend) * (1 - Math.exp(-dt * 5.3));
@@ -2211,7 +2374,9 @@ export class GameScene {
         m.scale.setScalar(0.039 + a * 0.079);
         m.rotation.y += dt * 5;
       }
-    (this.scene.fog as T.FogExp2).density = portrait ? 0.018 : 0.029;
+    (this.scene.fog as T.FogExp2).density = portrait
+      ? this.gameplayFog * 0.7
+      : this.gameplayFog;
     const f = portrait
       ? Math.min(1.52, 0.96 / this.aspect)
       : Math.max(1.02, 1.52 / this.aspect);
@@ -2229,7 +2394,7 @@ export class GameScene {
     const cameraDistance = portrait ? 1.06 + f * 0.67 : f * 0.96;
     this.camera.position.set(
       this.focus.x + 2.45 + Math.sin(t * 65) * shake,
-      12.45 * cameraDistance,
+      12.9 * cameraDistance,
       14.85 * cameraDistance + this.focus.z,
     );
     this.camera.lookAt(this.focus.x, portrait ? 0.25 : 0.89, this.focus.z);

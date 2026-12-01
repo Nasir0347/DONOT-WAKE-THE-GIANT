@@ -3,6 +3,9 @@ import {
   campaign,
   dailySeed,
   distance,
+  hazardState,
+  isDanger,
+  surfaceHelp,
   themes,
   worldFeature,
   type Level,
@@ -445,6 +448,9 @@ export class UI {
       '[data-control="decoy"]',
     );
     if (echo) echo.hidden = s.decoys === 0;
+    const surface = l.tiles.find((tile) => distance(tile, s.player) < 1.06);
+    const phase =
+      surface && isDanger(surface.kind) ? hazardState(surface, s.time) : null;
     const remaining = l.treasures.length - s.collected;
     let title = `Collect ${remaining} more ${remaining === 1 ? "crystal" : "crystals"}`,
       hint = v.touch
@@ -505,6 +511,13 @@ export class UI {
       hint = v.touch
         ? "Tap Echo to sound the distant stone."
         : "Press Q to sound the distant echo stone.";
+    } else if (!s.portal && distance(l.exit, s.player) < 1.25) {
+      title = "Portal sealed";
+      hint = "Collect the required crystals to open the stone seal.";
+    } else if (surface) {
+      if (phase === "warning") title = "Trap about to activate";
+      else if (phase === "active") title = "Trap active";
+      hint = surfaceHelp[surface.kind];
     }
     this.set("hint-title", title);
     this.set("hint", hint);

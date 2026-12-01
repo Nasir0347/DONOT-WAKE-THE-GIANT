@@ -24,7 +24,9 @@ function guideThroughChamber(sim: Simulation) {
     ],
   });
   for (const target of [...level.treasures, level.exit]) {
-    for (const point of router.route(sim.player, target)) {
+    for (const point of router.route(sim.player, target, (p, from) =>
+      sim.canWalkSegment(p, from),
+    )) {
       for (let frame = 0; frame < 110 && !sim.outcome; frame++) {
         const x = point.x - sim.player.x,
           z = point.z - sim.player.z;

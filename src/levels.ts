@@ -351,6 +351,7 @@ export function createLevel(n: number, mode: Mode = "story", seed = 0): Level {
     [
       spawn,
       exit,
+      { x: exit.x, z: exit.z - 1 },
       bait,
       ...hides,
       ...guardians,
@@ -459,6 +460,7 @@ export function createLevel(n: number, mode: Mode = "story", seed = 0): Level {
     if (index < 0) break;
     tiles.splice(index, 1);
   }
+  preserveQuietAccess(level, cover);
   return level;
 }
 export const isDanger = (kind: Hazard) =>
@@ -467,17 +469,131 @@ export const isDanger = (kind: Hazard) =>
   );
 export const quietRouteBlock = (kind: Hazard) =>
   isDanger(kind) || kind === "resonance" || kind === "glass";
-export function active(t: Tile, time: number) {
-  const phase = (time + t.phase) % 4;
-  return phase >= 2.5;
+// Preserve the original generated layout unless a solid guardian or seal
+// cuts the quiet route to a required objective.
+function preserveQuietAccess(level: Level, cover: Point[]) {
+  const fixed = new Set(
+    [
+      ...cover,
+      ...level.boxes,
+      ...level.guardians,
+      ...level.fork.shortcut.slice(1, -1),
+    ].map(key),
+  );
+  const exit = level.exit;
+  const canCross = (a: Point, b: Point) =>
+    a.x !== exit.x ||
+    b.x !== exit.x ||
+    Math.min(a.z, b.z) !== exit.z - 1 ||
+    Math.max(a.z, b.z) !== exit.z;
+
+  const removable = new Set(
+    [
+      ...level.walls,
+      ...level.tiles.filter((tile) => quietRouteBlock(tile.kind)),
+    ].map(key),
+  );
+  const start = level.spawn;
+  const startKey = key(start);
+  const quietReachable = () =>
+    reachable(
+      start,
+      (p) => {
+        const id = key(p);
+        return inBounds(p) && !fixed.has(id) && !removable.has(id);
+      },
+      canCross,
+    );
+  let seen = quietReachable();
+  for (const target of [...level.treasures, exit]) {
+    const goal = key(target);
+    if (seen.has(goal)) continue;
+
+    const pending = [{ point: start, cost: 0 }];
+    const costs = new Map([[startKey, 0]]);
+    const parents = new Map<string, Point>();
+    while (pending.length) {
+      pending.sort((a, b) => b.cost - a.cost);
+      const { point, cost } = pending.pop()!;
+      if (cost !== costs.get(key(point))) continue;
+      if (key(point) === goal) break;
+      for (const next of neighbors(point)) {
+        const id = key(next);
+        if (!inBounds(next) || fixed.has(id) || !canCross(point, next))
+          continue;
+        const nextCost = cost + Number(removable.has(id));
+        if (nextCost >= (costs.get(id) ?? Infinity)) continue;
+        costs.set(id, nextCost);
+        parents.set(id, point);
+        pending.push({ point: next, cost: nextCost });
+      }
+    }
+    if (!parents.has(goal)) continue;
+    const clearance = new Set<string>();
+    for (
+      let point = target;
+      key(point) !== startKey;
+      point = parents.get(key(point))!
+    )
+      if (removable.has(key(point))) clearance.add(key(point));
+    level.walls = level.walls.filter((wall) => !clearance.has(key(wall)));
+    level.tiles = level.tiles.filter((tile) => !clearance.has(key(tile)));
+    for (const id of clearance) removable.delete(id);
+    seen = quietReachable();
+  }
 }
-export function reachable(start: Point, open: (p: Point) => boolean) {
+
+export const wallHalfSize = 0.5;
+export const crateHalfSize = 0.37;
+export const playerRadius = 0.17;
+export const hazardHalfSize = 0.47;
+export const hidePost = { x: 0.4, z: -0.38, halfX: 0.115, halfZ: 0.12 };
+export const portalPost = { x: 0.55, z: -0.43, halfX: 0.13, halfZ: 0.22 };
+export const portalSeal = { halfX: 0.43, halfZ: 0.09 };
+
+export function hazardState(t: Tile, time: number) {
+  const phase = (time + t.phase) % 4;
+  if (phase >= 2.5) return "active";
+  if (phase >= 1.8) return "warning";
+  if (phase < 0.36 && time + t.phase >= 4) return "recovery";
+  return "idle";
+}
+export function active(t: Tile, time: number) {
+  return hazardState(t, time) === "active";
+}
+export function hazardClearance(kind: Hazard) {
+  return kind === "barrier" ? 0.76 : kind === "boulder" ? 0.63 : 0.26;
+}
+
+export const surfaceHelp: Record<Hazard, string> = {
+  glass: "Sneak over the cracked glass to muffle the sound.",
+  resonance: "Resonance tiles carry sound. Walk around them to stay quiet.",
+  ice: "Ice carries your momentum. Release movement early before turns.",
+  snow: "Snow softens footsteps.",
+  crack: "Wait for the cracked slab to go dark.",
+  lava: "Cross while the lava is dim. The warning pulse comes before the flare.",
+  bridge: "Cross the bridge before it sinks.",
+  gear: "Let the gear stop before crossing.",
+  barrier: "Wait for the barrier to lower.",
+  shadow: "The shadowed floor shortens the guardian’s sight range.",
+  lantern: "The lantern makes it easier for the guardian to see Glim.",
+  vanish: "Wait for the platform to return before crossing.",
+  wind: "Wind shifts Glim sideways. Steer against the drift.",
+  moss: "Moss changes how quickly Glim can stop or turn.",
+  boulder: "Stay off the marked tile while the boulder rolls.",
+  vines: "Follow the visible path between the vines.",
+};
+export function reachable(
+  start: Point,
+  open: (p: Point) => boolean,
+  canCross?: (from: Point, to: Point) => boolean,
+) {
   const queue = [start],
     seen = new Map([[key(start), start]]);
   for (const p of queue)
     for (const next of neighbors(p)) {
       const id = key(next);
-      if (open(next) && !seen.has(id)) {
+      if (open(next) && !seen.has(id) && (!canCross || canCross(p, next))) {
         seen.set(id, p);
         queue.push(next);
       }

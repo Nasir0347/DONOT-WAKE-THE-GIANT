@@ -98,6 +98,17 @@ export class Audio {
       case "step":
         this.grit((e.power ?? 1) * 0.017, 260);
         break;
+      case "ice-step":
+        this.grit(0.065, 3300);
+        break;
+      case "push":
+        this.grit(0.24, 320);
+        this.tone(113, 0.16, 0.075, "triangle", 0, this.effects, 71);
+        break;
+      case "trap-cue":
+        this.tone(358, 0.11, 0.05, "triangle", 0, this.effects, 275);
+        this.tone(488, 0.08, 0.035, "sine", 0.095);
+        break;
       case "stomp":
         this.grit(0.29, 230);
         this.tone(88, 0.34, 0.15, "triangle", 0, this.effects, 33);

@@ -5,6 +5,9 @@ import {
   dailySeed,
   validate,
   active,
+  hazardState,
+  hidePost,
+  portalPost,
   isDanger,
   quietRouteBlock,
   type Point,
@@ -12,6 +15,7 @@ import {
   type Mode,
 } from "../src/levels";
 import { idle, Simulation } from "../src/simulation";
+import { SaveStore, unlocked } from "../src/save";
 function walk(sim: Simulation, p: Point) {
   for (let i = 0; i < 130 && !sim.outcome; i++) {
     const x = p.x - sim.player.x,
@@ -117,7 +121,9 @@ describe("chamber validation", () => {
         ],
       });
       for (const target of [...level.treasures, level.exit]) {
-        const route = routeFinder.route(sim.player, target);
+        const route = routeFinder.route(sim.player, target, (p, from) =>
+          sim.canWalkSegment(p, from),
+        );
         for (const p of route) {
           expect(routeFinder.open(p), level.name + ": " + key(p)).toBe(true);
           for (let i = 0; i < 110; i++) {
@@ -134,7 +140,140 @@ describe("chamber validation", () => {
           }
         }
       }
-      expect(sim.outcome, level.name).toBe("win");
+      expect(
+        sim.outcome,
+        JSON.stringify({
+          name: level.name,
+          player: sim.player,
+          portal: sim.portal,
+          remaining: [...sim.remaining],
+          guardians: sim.guardians.map((g) => g.pos),
+        }),
+      ).toBe("win");
     }
   });
+});
+
+it("checks solid centers, playable edges, the locked seal and hide entrances on all campaign missions", () => {
+  for (const level of campaign) {
+    const sim = new Simulation(level);
+    expect(sim.blocked(level.spawn.x, level.spawn.z), level.name).toBe(false);
+    for (const solid of [...level.walls, ...level.boxes, ...level.guardians])
+      expect(sim.blocked(solid.x, solid.z), level.name + " " + key(solid)).toBe(
+        true,
+      );
+    for (const alcove of level.hides) {
+      expect(sim.blocked(alcove.x, alcove.z), level.name).toBe(false);
+      expect(
+        sim.blocked(alcove.x + hidePost.x, alcove.z + hidePost.z),
+        level.name,
+      ).toBe(true);
+      const occupant = new Simulation(level);
+      occupant.player = { ...alcove };
+      occupant.update(1 / 60, { ...idle, interact: true });
+      expect(occupant.hidden, level.name).toBe(true);
+      occupant.update(1 / 60, { ...idle, interact: true });
+      expect(occupant.hidden, level.name).toBe(false);
+    }
+    for (const edge of [
+      { x: -6.5, z: 0 },
+      { x: 6.5, z: 0 },
+      { x: 0, z: 5.5 },
+      { x: 0, z: -5.5 },
+    ])
+      expect(sim.blocked(edge.x, edge.z), level.name).toBe(true);
+    expect(
+      sim.blocked(level.exit.x, level.exit.z + portalPost.z),
+      level.name,
+    ).toBe(true);
+    sim.portal = true;
+    expect(
+      sim.blocked(level.exit.x, level.exit.z + portalPost.z),
+      level.name,
+    ).toBe(false);
+  }
+});
+
+it("blocks solid walls during fixed-step walking, sprinting, sneaking and diagonal jumping", () => {
+  const level = {
+    ...campaign[4],
+    spawn: { x: -1.6, z: -0.5 },
+    walls: [{ x: 0, z: 0 }],
+    boxes: [],
+    guardians: [],
+    hides: [],
+    tiles: [],
+    treasures: [],
+  };
+  for (const input of [
+    { ...idle, x: 1, z: 0.2 },
+    { ...idle, x: 1, z: 0.2, sprint: true },
+    { ...idle, x: 1, z: 0.2, sneak: true },
+    { ...idle, x: 1, z: 0.27, sprint: true, jump: true },
+  ]) {
+    const sim = new Simulation(level);
+    for (let i = 0; i < 100; i++) {
+      sim.update(1 / 60, input);
+      expect(Math.abs(sim.player.x) < 0.5 && Math.abs(sim.player.z) < 0.5).toBe(
+        false,
+      );
+    }
+  }
+});
+
+it("tests warning and exact active contact across all timed hazard types in the campaign", () => {
+  const examples = new Map(
+    campaign.flatMap((level) =>
+      level.tiles
+        .filter((tile) => isDanger(tile.kind))
+        .map((tile) => [tile.kind, tile] as const),
+    ),
+  );
+  expect(examples.size).toBe(7);
+  for (const tile of examples.values()) {
+    const t = { ...tile, x: 0, z: 0, phase: 0 };
+    const level = {
+      ...campaign[4],
+      spawn: { x: 0, z: 0 },
+      walls: [],
+      boxes: [],
+      guardians: [],
+      hides: [],
+      tiles: [t],
+      treasures: [],
+    };
+    const sim = new Simulation(level);
+    sim.time = 1.81;
+    sim.update(1 / 60, idle);
+    sim.update(1 / 60, idle);
+    expect(hazardState(t, sim.time)).toBe("warning");
+    expect(
+      sim.events.filter((event) => event.type === "trap-cue"),
+    ).toHaveLength(1);
+    expect(sim.outcome).toBeNull();
+    sim.time = 2.5;
+    Object.assign(sim.player, { x: 0.46, z: 0.46 });
+    sim.update(1 / 60, idle);
+    expect(sim.failureCause).toBe(t.kind);
+    expect(hazardState(t, 4.1)).toBe("recovery");
+  }
+});
+
+it("round-trips rewards and unlocks across all 100 campaign levels without duplicate payments", () => {
+  let raw: string | null = null;
+  const storage = {
+    getItem: () => raw,
+    setItem: (_key: string, value: string) => {
+      raw = value;
+    },
+  };
+  const store = new SaveStore(storage);
+  for (const level of campaign) {
+    expect(unlocked(store.value)).toBe(level.n);
+    expect(store.story(level.n, 2, 35)).toBe(35);
+    expect(store.story(level.n, 2, 35)).toBe(0);
+  }
+  const restored = new SaveStore(storage);
+  expect(restored.value.coins).toBe(3500);
+  expect(Object.keys(restored.value.stars)).toHaveLength(100);
 });

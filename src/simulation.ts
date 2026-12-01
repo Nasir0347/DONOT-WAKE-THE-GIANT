@@ -1,5 +1,14 @@
 import {
   active,
+  crateHalfSize,
+  hazardClearance,
+  hazardHalfSize,
+  hazardState,
+  hidePost,
+  playerRadius,
+  portalPost,
+  portalSeal,
+  wallHalfSize,
   distance,
   inBounds,
   key,
@@ -8,9 +17,22 @@ import {
   type Hazard,
   type Level,
   type Point,
+  type Tile,
 } from "./levels";
 export type FailureCause = Hazard | "guardian";
 export const visionHalfAngle = Math.PI * 0.29;
+function playerHitsBox(
+  x: number,
+  z: number,
+  cx: number,
+  cz: number,
+  hx: number,
+  hz: number,
+) {
+  const dx = Math.max(0, Math.abs(x - cx) - hx);
+  const dz = Math.max(0, Math.abs(z - cz) - hz);
+  return dx * dx + dz * dz < playerRadius * playerRadius;
+}
 const visionRange = 4.8;
 const searchRadius = 1.1;
 export type State =
@@ -72,6 +94,9 @@ export type Event = {
     | "echo"
     | "hide"
     | "step"
+    | "ice-step"
+    | "push"
+    | "trap-cue"
     | "wake"
     | "stomp"
     | "portal"
@@ -128,6 +153,8 @@ export class Simulation {
   reason = "";
   failureCause: FailureCause | null = null;
   portal = false;
+  private timedTiles: Tile[];
+  private trapCues = new Map<Tile, number>();
   stepAge = 0;
   impactCooldown = 0;
   close = false;
@@ -138,6 +165,7 @@ export class Simulation {
     this.remaining = new Set(level.treasures.map(key));
     this.bonusRemaining = new Set(level.fork.bonus.map(key));
     this.boxes = level.boxes.map((p) => ({ ...p }));
+    this.timedTiles = level.tiles.filter((tile) => isDanger(tile.kind));
     this.walls = new Set(level.walls.map(key));
     this.tiles = new Map(level.tiles.map((t) => [key(t), t]));
     this.lanterns = level.tiles.filter((t) => t.kind === "lantern");
@@ -263,7 +291,7 @@ export class Simulation {
         { at: this.time + 0.84, point: second, power: 12 },
       );
   }
-  route(a: Point, b: Point) {
+  route(a: Point, b: Point, clear?: (point: Point, from: Point) => boolean) {
     const start = round(a),
       goal = key(round(b)),
       seen = new Map<string, Point | null>([[key(start), null]]),
@@ -280,7 +308,7 @@ export class Simulation {
       }
       for (const n of neighbors(p)) {
         const id = key(n);
-        if (this.open(n) && !seen.has(id)) {
+        if (this.open(n) && !seen.has(id) && (!clear || clear(n, p))) {
           seen.set(id, p);
           queue.push(n);
         }
@@ -440,23 +468,109 @@ export class Simulation {
       this.emit("fail");
     }
   }
+  canWalkSegment(point: Point, from: Point) {
+    for (let step = 1; step <= 8; step++) {
+      const t = step / 8;
+      if (
+        this.blocked(
+          from.x + (point.x - from.x) * t,
+          from.z + (point.z - from.z) * t,
+        )
+      )
+        return false;
+    }
+    return true;
+  }
   blocked(x: number, z: number) {
-    if (Math.abs(x) > 6.33 || Math.abs(z) > 5.33) return true;
-    for (let gx = Math.floor(x - 0.68); gx <= Math.ceil(x + 0.68); gx++)
-      for (let gz = Math.floor(z - 0.68); gz <= Math.ceil(z + 0.68); gz++) {
+    if (
+      Math.abs(x) > 6.5 - playerRadius ||
+      z < -5.5 + playerRadius ||
+      z > 5.5 - playerRadius
+    )
+      return true;
+    const gx = Math.round(x),
+      gz = Math.round(z);
+    for (let a = gx - 1; a <= gx + 1; a++)
+      for (let b = gz - 1; b <= gz + 1; b++)
         if (
-          Math.abs(gx - x) < 0.67 &&
-          Math.abs(gz - z) < 0.67 &&
-          !this.open({ x: gx, z: gz }) &&
-          inBounds({ x: gx, z: gz })
+          this.walls.has(a + "," + b) &&
+          playerHitsBox(x, z, a, b, wallHalfSize, wallHalfSize)
         )
           return true;
-      }
+    for (const box of this.boxes)
+      if (playerHitsBox(x, z, box.x, box.z, crateHalfSize, crateHalfSize))
+        return true;
+    for (const p of this.level.hides)
+      if (
+        playerHitsBox(
+          x,
+          z,
+          p.x - hidePost.x,
+          p.z + hidePost.z,
+          hidePost.halfX,
+          hidePost.halfZ,
+        ) ||
+        playerHitsBox(
+          x,
+          z,
+          p.x + hidePost.x,
+          p.z + hidePost.z,
+          hidePost.halfX,
+          hidePost.halfZ,
+        )
+      )
+        return true;
+    const exit = this.level.exit;
+    if (
+      playerHitsBox(
+        x,
+        z,
+        exit.x - portalPost.x,
+        exit.z + portalPost.z,
+        portalPost.halfX,
+        portalPost.halfZ,
+      ) ||
+      playerHitsBox(
+        x,
+        z,
+        exit.x + portalPost.x,
+        exit.z + portalPost.z,
+        portalPost.halfX,
+        portalPost.halfZ,
+      ) ||
+      (!this.portal &&
+        playerHitsBox(
+          x,
+          z,
+          exit.x,
+          exit.z + portalPost.z,
+          portalSeal.halfX,
+          portalSeal.halfZ,
+        ))
+    )
+      return true;
+    for (const g of this.guardians) {
+      const dx = g.pos.x - x,
+        dz = g.pos.z - z;
+      if (dx * dx + dz * dz < 0.69 * 0.69) return true;
+    }
     return false;
   }
   update(dt: number, input: Input) {
     if (this.outcome) return;
     this.time += dt;
+    for (const tile of this.timedTiles) {
+      if (hazardState(tile, this.time) !== "warning") continue;
+      const dx = tile.x - this.player.x,
+        dz = tile.z - this.player.z;
+      if (dx * dx + dz * dz > 2.56) continue;
+      const cycle = Math.floor((this.time + tile.phase) / 4);
+      if (this.trapCues.get(tile) !== cycle) {
+        this.trapCues.set(tile, cycle);
+        this.emit("trap-cue", tile);
+        break;
+      }
+    }
     this.impactCooldown -= dt;
     for (let i = this.echoes.length - 1; i >= 0; i--) {
       const echo = this.echoes[i];
@@ -506,7 +620,7 @@ export class Simulation {
           ].some((p) => key(p) === key(next))
         ) {
           Object.assign(box, next);
-          this.sound(box, 26, 9);
+          this.sound(box, 26, 9, "push");
         }
       }
     }
@@ -576,7 +690,7 @@ export class Simulation {
         this.player,
         (tile?.kind === "snow" ? 0.27 : 1) * (gentle ? 0.6 : sprint ? 9 : 2.3),
         sprint ? 9 : 4,
-        "step",
+        tile?.kind === "ice" ? "ice-step" : "step",
       );
     }
     if (tile && this.height < 0.26 && distance(tile, this.player) < 0.53) {
@@ -599,11 +713,19 @@ export class Simulation {
           }
         }
       }
-      if (isDanger(tile.kind) && active(tile, this.time))
-        this.fail(
-          `Glim was caught by ${tile.kind === "vanish" ? "a fading platform" : "the " + tile.kind}.`,
-          tile.kind,
-        );
+    }
+    if (
+      tile &&
+      isDanger(tile.kind) &&
+      active(tile, this.time) &&
+      this.height < hazardClearance(tile.kind) &&
+      Math.abs(tile.x - this.player.x) <= hazardHalfSize &&
+      Math.abs(tile.z - this.player.z) <= hazardHalfSize
+    ) {
+      this.fail(
+        `Glim was caught by ${tile.kind === "vanish" ? "a fading platform" : "the " + tile.kind}.`,
+        tile.kind,
+      );
     }
     if (this.outcome) return;
     for (const p of this.level.fork.bonus) {
@@ -635,7 +757,7 @@ export class Simulation {
     if (
       !this.outcome &&
       this.portal &&
-      distance(this.level.exit, this.player) < 0.59
+      distance(this.level.exit, this.player) < 0.87
     ) {
       this.outcome = "win";
       if (this.peak < 25) this.award("Perfect Sneak");

@@ -45,7 +45,8 @@ const browser = await chromium.launch({
   channel: "chrome",
   args: ["--enable-unsafe-swiftshader"],
 });
-const out = "release/UPDATE_V1.1_CRAZYGAMES/evidence";
+const out =
+  process.env.GIANT_PROFILE_OUTPUT ?? "release/UPDATE_V1.1_CRAZYGAMES/evidence";
 mkdirSync(out, { recursive: true });
 const samples = [];
 try {
@@ -73,6 +74,7 @@ try {
           const timing = {
             firstPlayable: null,
             firstDraw: null,
+            contextReady: null,
             retryDown: null,
             retryDraw: null,
             drawCalls: 0,
@@ -84,6 +86,13 @@ try {
             onStart() {
               this.firstPlayable ??= performance.now();
             },
+          };
+          const getContext = HTMLCanvasElement.prototype.getContext;
+          HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+            const ctx = getContext.call(this, type, ...args);
+            if (ctx && type === "webgl2")
+              timing.contextReady ??= performance.now();
+            return ctx;
           };
           window.releaseTiming = timing;
           window.addEventListener(
@@ -183,6 +192,16 @@ try {
           const ext = gl.getExtension("WEBGL_debug_renderer_info");
           return {
             firstDraw: t.firstDraw,
+            contextReady: t.contextReady,
+            navigationResponseEnd:
+              performance.getEntriesByType("navigation")[0].responseEnd,
+            lastInitialResponseEnd: Math.max(
+              ...performance
+                .getEntriesByType("resource")
+                .filter((entry) => entry.responseEnd <= t.firstPlayable)
+                .map((entry) => entry.responseEnd),
+              0,
+            ),
             firstPlayable: t.firstPlayable,
             fps: (1000 * (frames.length - 1)) / (frames.at(-1) - frames[0]),
             p50: pct(0.5),

@@ -1,18 +1,19 @@
 import { defineConfig } from "@playwright/test";
 import { resolve } from "node:path";
 process.env.PLAYWRIGHT_BROWSERS_PATH ??= resolve(".pw-browsers");
+const port = Number(process.env.GIANT_TEST_PORT ?? 4180);
 export default defineConfig({
   testDir: "tests/browser",
   timeout: 180_000,
   workers: 1,
   retries: 0,
   use: {
-    baseURL: "http://127.0.0.1:4180",
+    baseURL: `http://127.0.0.1:${port}`,
     viewport: { width: 907, height: 510 },
   },
   webServer: {
     command: "node scripts/serve.mjs",
-    url: "http://127.0.0.1:4180/nested/game/",
+    url: `http://127.0.0.1:${port}/nested/game/`,
     reuseExistingServer: true,
   },
   projects: [
@@ -22,7 +23,10 @@ export default defineConfig({
         browserName: "chromium",
         channel: "chrome",
         launchOptions: {
-          args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
+          args:
+            process.env.GIANT_HARDWARE === "1"
+              ? ["--enable-unsafe-swiftshader"]
+              : ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
         },
       },
     },

@@ -41,7 +41,29 @@ try {
 } catch {
   /* storage disabled */
 }
-const saves = new SaveStore(local);
+function offerSaveReload(message: string) {
+  if (document.querySelector("#save-status")) return;
+  const banner = document.createElement("aside");
+  banner.id = "save-status";
+  const notice = document.createElement("span");
+  notice.setAttribute("role", "status");
+  notice.textContent = message;
+  const reload = document.createElement("button");
+  reload.textContent = "Reload";
+  reload.addEventListener("click", () => location.reload());
+  banner.append(notice, reload);
+  gameRoot.append(banner);
+}
+
+const saves = new SaveStore(local, () =>
+  offerSaveReload(
+    "Cloud save unavailable. Check your progress before continuing.",
+  ),
+);
+window.addEventListener("online", () => {
+  if (saves.retryPendingCloud())
+    document.querySelector("#save-status")?.remove();
+});
 const audio = new Audio(saves.value.settings);
 const diagnostics = channel === "standalone" && params.has("metrics");
 const cover = channel === "standalone" && params.has("cover");
@@ -736,27 +758,68 @@ function frame(now: number) {
   if (!firstPaint) firstPaint = performance.now();
 }
 async function start() {
-  await platform.initialize((mute) => {
-    audio.platformMute = mute;
-    audio.apply();
-  });
-  platform.setLoading(true);
-  saves.connect(platform.sdk?.data);
-  const device = platform.sdk?.user?.systemInfo?.device?.type?.toLowerCase();
-  if (device === "mobile" || device === "tablet" || device === "desktop")
-    platformTouch = device !== "desktop";
-  touch = useTouchControls();
+  const mark = (name: string) => {
+    if (diagnostics) performance.mark("dwg:" + name);
+  };
+  mark("sdk-start");
+  const sdkReady = platform
+    .initialize(
+      (mute) => {
+        audio.platformMute = mute;
+        audio.apply();
+      },
+      () =>
+        offerSaveReload(
+          "CrazyGames is ready. Reload to reconnect your cloud save.",
+        ),
+    )
+    .then(() => mark("sdk-ready"));
   try {
+    mark("renderer-start");
     scene = new GameScene(mount);
+    mark("renderer-ready");
   } catch {
-    platform.setLoading(false);
     screen = "error";
     drawUI();
     return;
   }
+  await sdkReady;
+  platform.setLoading(true);
+  saves.connect(platform.sdk?.data);
+  platform.sdk?.user?.addAuthListener?.(() => {
+    saves.suspendCloud();
+    offerSaveReload(
+      "CrazyGames sign-in changed. Reload to continue with your account.",
+    );
+  });
+  const device = platform.sdk?.user?.systemInfo?.device?.type?.toLowerCase();
+  if (device === "mobile" || device === "tablet" || device === "desktop")
+    platformTouch = device !== "desktop";
+  touch = useTouchControls();
   scene.cover = cover;
   scene.coverVariant = coverVariant;
   if (diagnostics) {
+    if (params.has("diagnostic")) {
+      const panel = document.createElement("output");
+      panel.id = "device-diagnostics";
+      gameRoot.append(panel);
+      window.setInterval(() => {
+        const { fps, p95, calls, triangles, pixelRatio } = scene.stats();
+        panel.textContent =
+          "Startup " +
+          Math.round(firstPaint) +
+          " ms · " +
+          fps.toFixed(1) +
+          " FPS · p95 " +
+          p95.toFixed(1) +
+          " ms · " +
+          calls +
+          " draws · " +
+          triangles +
+          " triangles · DPR " +
+          pixelRatio.toFixed(2);
+      }, 1000);
+    }
     if (PerformanceObserver.supportedEntryTypes.includes("longtask"))
       new PerformanceObserver((list) => {
         longTasks += list.getEntries().length;
@@ -784,6 +847,7 @@ async function start() {
     ? Math.max(1, Math.min(100, Number(params.get("level")) || 1))
     : unlocked(saves.value);
   sim = new Simulation(campaign[n - 1]);
+  mark("geometry-start");
   scene.load(
     sim.level,
     saves.value.settings.quality,
@@ -794,9 +858,12 @@ async function start() {
     sim.player.z = -0.42;
     scene.reduced = true;
   }
+  mark("geometry-ready");
   settings();
+  mark("first-render-start");
   scene.paint(sim, 1, false);
   firstPaint = performance.now();
+  mark("first-render-ready");
   platform.setLoading(false);
   running = true;
   show(cover ? "cover" : saves.value.intro ? "home" : "play");

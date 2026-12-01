@@ -178,7 +178,8 @@ export class GameScene {
       quality === "high" ? 1.75 : quality === "low" ? 0.78 : 1,
     );
     if (this.software && !this.cover && quality === "auto") this.pixel = 0.67;
-    this.renderer.setPixelRatio(this.pixel);
+    if (this.renderer.getPixelRatio() !== this.pixel)
+      this.renderer.setPixelRatio(this.pixel);
     this.renderer.shadowMap.enabled = quality === "high";
   }
   geo(name: string) {
@@ -911,6 +912,41 @@ export class GameScene {
       r("carved", slate, 0, 0.32, 0.01, 0.96, 1.03, 0.93, foot);
       r("carved", raised, 0, 0, 0.37, 1.03, 0.44, 1.22, foot);
       r("carved", bronze, 0, 0.05, 0.84, 0.77, 0.14, 0.21, foot);
+    }
+    const animated = new Set<T.Object3D>([...lids, ...brows]);
+    for (const group of [torso, head]) {
+      const rigid = new Map<T.Material, T.Mesh[]>();
+      for (const child of group.children) {
+        if (
+          !(child instanceof T.Mesh) ||
+          animated.has(child) ||
+          Array.isArray(child.material) ||
+          child.material.transparent
+        )
+          continue;
+        const meshes = rigid.get(child.material) ?? [];
+        meshes.push(child);
+        rigid.set(child.material, meshes);
+      }
+      for (const [material, meshes] of rigid) {
+        if (meshes.length < 2) continue;
+        const geometries = meshes.map((mesh) => {
+          mesh.updateMatrix();
+          const geometry = mesh.geometry.index
+            ? mesh.geometry.toNonIndexed()
+            : mesh.geometry.clone();
+          return geometry.applyMatrix4(mesh.matrix);
+        });
+        const combined = mergeGeometries(geometries);
+        geometries.forEach((geometry) => geometry.dispose());
+        if (!combined) continue;
+        this.merged.push(combined);
+        const batch = new T.Mesh(combined, material);
+        batch.castShadow = meshes[0].castShadow;
+        batch.receiveShadow = meshes[0].receiveShadow;
+        for (const mesh of meshes) mesh.removeFromParent();
+        group.add(batch);
+      }
     }
     const ring = r("ring", glow, 0, 0.08, 0, 2.05, 2.05, 2.05, root);
     ring.rotation.x = Math.PI / 2;
@@ -2055,7 +2091,8 @@ export class GameScene {
       );
       const scale = i ? 0.6 : this.level.world === 9 ? 1.26 : 1;
       g.root.scale.setScalar(scale * (hero || won || failed ? 1.5 : 1.12));
-      const active = ["Awake", "Chasing", "Searching"].includes(s.state);
+      const active =
+        s.state === "Awake" || s.state === "Chasing" || s.state === "Searching";
       const alert = s.state !== "Sleeping";
       const intent = active
         ? 1
@@ -2264,6 +2301,9 @@ export class GameScene {
       p95: s[Math.floor(s.length * 0.95)] ?? 0,
       fps: s.length ? (1000 * s.length) / s.reduce((a, b) => a + b, 0) : 0,
       ...this.renderer.info.render,
+      pixelRatio: this.renderer.getPixelRatio(),
+      shadows: this.renderer.shadowMap.enabled,
+      programs: this.renderer.info.programs?.length ?? 0,
       geometries: this.renderer.info.memory.geometries,
       textures: this.renderer.info.memory.textures,
     };

@@ -223,7 +223,13 @@ export type StoragePort = {
 export class SaveStore {
   value: Save;
   cloud?: StoragePort;
-  constructor(private local?: StoragePort) {
+  private cloudSnapshot: string | null = null;
+  private cloudSuspended = false;
+  private cloudPending = false;
+  constructor(
+    private local?: StoragePort,
+    private onCloudProblem: () => void = () => {},
+  ) {
     try {
       this.value = parseSave(local?.getItem(saveKey) ?? null);
     } catch {
@@ -235,6 +241,7 @@ export class SaveStore {
     try {
       const raw = cloud.getItem(saveKey);
       this.cloud = cloud;
+      this.cloudSnapshot = raw;
       if (raw !== null) {
         const stored = obj(JSON.parse(raw));
         if (stored.version !== 0 && stored.version !== 1) {
@@ -246,14 +253,36 @@ export class SaveStore {
       }
     } catch {
       this.cloud = undefined;
+      this.onCloudProblem();
     }
+  }
+  suspendCloud() {
+    this.cloudSuspended = true;
+  }
+  retryPendingCloud() {
+    if (!this.cloudPending || this.cloudSuspended) return false;
+    this.flush();
+    return !this.cloudPending && !this.cloudSuspended;
   }
   flush() {
     const raw = JSON.stringify(this.value);
+    if (this.cloudSuspended) return;
     try {
-      (this.cloud ?? this.local)?.setItem(saveKey, raw);
+      if (this.cloud) {
+        if (this.cloud.getItem(saveKey) !== this.cloudSnapshot) {
+          this.suspendCloud();
+          this.onCloudProblem();
+          return;
+        }
+        this.cloud.setItem(saveKey, raw);
+        this.cloudSnapshot = raw;
+        this.cloudPending = false;
+      } else this.local?.setItem(saveKey, raw);
     } catch {
-      /* Keep session progress in memory when saving is unavailable. */
+      if (this.cloud) {
+        this.cloudPending = true;
+        this.onCloudProblem();
+      }
     }
   }
   change(fn: (save: Save) => void) {

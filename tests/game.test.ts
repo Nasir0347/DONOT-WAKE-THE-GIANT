@@ -236,6 +236,73 @@ describe("save transactions", () => {
     expect(local.setItem).toHaveBeenCalledOnce();
   });
 
+  it("preserves rapid completions and restores the latest SDK snapshot on refresh", () => {
+    let raw: string | null = null;
+    const cloud = {
+      getItem: () => raw,
+      setItem: vi.fn((_, value: string) => {
+        raw = value;
+      }),
+    };
+    const current = new SaveStore();
+    current.connect(cloud);
+    current.story(1, 3, 30);
+    current.story(1, 3, 30);
+    current.story(2, 2, 20);
+    const restored = new SaveStore();
+    restored.connect(cloud);
+    expect(unlocked(restored.value)).toBe(3);
+    expect(restored.value.coins).toBe(50);
+    expect(cloud.setItem).toHaveBeenCalledTimes(3);
+  });
+
+  it("refuses to overwrite a different SDK snapshot after a scope or device change", () => {
+    let raw = '{"version":1,"coins":50}';
+    const onProblem = vi.fn();
+    const cloud = { getItem: () => raw, setItem: vi.fn() };
+    const current = new SaveStore(undefined, onProblem);
+    current.connect(cloud);
+    raw = '{"version":1,"coins":90}';
+    current.story(1, 3, 30);
+    current.story(2, 3, 30);
+    expect(cloud.setItem).not.toHaveBeenCalled();
+    expect(onProblem).toHaveBeenCalledOnce();
+  });
+
+  it("retries a transient cloud failure on reconnection without merging profiles", () => {
+    let raw: string | null = '{"version":1,"coins":50}';
+    let offline = true;
+    const onProblem = vi.fn();
+    const cloud = {
+      getItem: () => raw,
+      setItem: vi.fn((_, value: string) => {
+        if (offline) throw Error("offline");
+        raw = value;
+      }),
+    };
+    const current = new SaveStore(undefined, onProblem);
+    current.connect(cloud);
+    current.story(1, 3, 30);
+    expect(onProblem).toHaveBeenCalledOnce();
+    expect(parseSave(raw).coins).toBe(50);
+    offline = false;
+    expect(current.retryPendingCloud()).toBe(true);
+    expect(parseSave(raw).coins).toBe(80);
+    expect(current.retryPendingCloud()).toBe(false);
+  });
+
+  it("blocks writes on auth changes even when the new backend snapshot looks identical", () => {
+    const cloud = {
+      getItem: () => '{"version":1,"coins":50}',
+      setItem: vi.fn(),
+    };
+    const current = new SaveStore();
+    current.connect(cloud);
+    current.suspendCloud();
+    current.story(1, 3, 30);
+    expect(cloud.setItem).not.toHaveBeenCalled();
+  });
+
   it("falls back to memory when browser storage throws", () => {
     const s = new SaveStore({
       getItem: () => {
@@ -264,6 +331,78 @@ function sdk(requestAd: NonNullable<SDK["ad"]>["requestAd"] = vi.fn()): SDK {
   };
 }
 describe("platform lifecycle and advertising", () => {
+  it("signals late SDK readiness without swapping into an active fallback session", async () => {
+    vi.useFakeTimers();
+    let finish!: () => void;
+    const candidate = sdk();
+    candidate.init = () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      });
+    vi.stubGlobal("window", { CrazyGames: { SDK: candidate }, setTimeout });
+    try {
+      const platform = new Platform("basic");
+      const late = vi.fn();
+      const mute = vi.fn();
+      const started = platform.initialize(mute, late);
+      await vi.advanceTimersByTimeAsync(2200);
+      await started;
+      expect(platform.sdk).toBeUndefined();
+      expect(late).not.toHaveBeenCalled();
+      finish();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(late).toHaveBeenCalledOnce();
+      expect(platform.sdk).toBeUndefined();
+      expect(mute).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it("accepts the SDK within the deadline and applies initial and changed mute", async () => {
+    vi.useFakeTimers();
+    const candidate = sdk();
+    candidate.init = () => new Promise((resolve) => setTimeout(resolve, 1800));
+    candidate.game.settings = { muteAudio: true };
+    const listener = vi.fn();
+    candidate.game.addSettingsChangeListener = listener;
+    vi.stubGlobal("window", { CrazyGames: { SDK: candidate }, setTimeout });
+    try {
+      const platform = new Platform("basic");
+      const late = vi.fn();
+      const mute = vi.fn();
+      const started = platform.initialize(mute, late);
+      await vi.advanceTimersByTimeAsync(1800);
+      await started;
+      expect(platform.sdk).toBe(candidate);
+      expect(late).not.toHaveBeenCalled();
+      listener.mock.calls[0][0]({ muteAudio: false });
+      expect(mute.mock.calls).toEqual([[true], [false]]);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["cancelled after start", "no fill"])(
+    "keeps the reward unavailable on %s",
+    async (reason) => {
+      const platform = new Platform("full");
+      platform.ads = true;
+      platform.sdk = sdk((_, cb) => {
+        if (reason === "cancelled after start") cb.adStarted();
+        cb.adError();
+        cb.adFinished();
+      });
+      const mute = vi.fn();
+      expect(await platform.request("rewarded", mute)).toBe(false);
+      expect(mute.mock.calls).toEqual(
+        reason === "cancelled after start" ? [[true], [false]] : [],
+      );
+    },
+  );
+
   it("deduplicates gameplay and loading transitions", () => {
     const p = new Platform("basic");
     p.sdk = sdk();

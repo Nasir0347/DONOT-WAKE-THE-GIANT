@@ -9,7 +9,10 @@ export type SDK = {
   init: () => Promise<void>;
   environment: string;
   data?: StoragePort;
-  user?: { systemInfo?: { device?: { type?: string } } };
+  user?: {
+    systemInfo?: { device?: { type?: string } };
+    addAuthListener?: (listener: () => void) => void;
+  };
   game: {
     settings?: PlatformSettings;
     isOfflineMode?: boolean;
@@ -43,9 +46,13 @@ export class Platform {
     public channel: string,
     private adTimeout = 15000,
   ) {}
-  async initialize(onMute: (mute: boolean) => void) {
+  async initialize(
+    onMute: (mute: boolean) => void,
+    onLateReady: () => void = () => {},
+  ) {
     if (this.channel === "standalone") return;
     let timer: number | undefined;
+    let timedOut = false;
     try {
       const init = async () => {
         if (!window.CrazyGames) {
@@ -63,12 +70,22 @@ export class Platform {
           return sdk;
         }
       };
+      const initialization = init();
       const sdk = await Promise.race([
-        init(),
+        initialization,
         new Promise<undefined>((resolve) => {
-          timer = window.setTimeout(() => resolve(undefined), 2200);
+          timer = window.setTimeout(() => {
+            timedOut = true;
+            resolve(undefined);
+          }, 2200);
         }),
       ]);
+      if (timedOut)
+        void initialization
+          .then((ready) => {
+            if (ready && ready.environment !== "disabled") onLateReady();
+          })
+          .catch(() => {});
       if (!sdk || sdk.environment === "disabled") return;
       this.sdk = sdk;
       onMute(Boolean(sdk.game.settings?.muteAudio));

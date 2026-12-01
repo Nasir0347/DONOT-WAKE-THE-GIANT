@@ -134,11 +134,13 @@ test("Basic warns before refresh and retries only within the same SDK session", 
   expect(refresh.type()).toBe("beforeunload");
   await refresh.dismiss();
   await expect(game).toHaveAttribute("data-screen", "settings");
-  const closure = page.waitForEvent("dialog");
-  await page.close({ runBeforeUnload: true });
+  const cdp = await page.context().newCDPSession(page);
+  const closure = page.waitForEvent("dialog", { timeout: 8000 });
+  const closing = cdp.send("Page.close");
   const quit = await closure;
   expect(quit.type()).toBe("beforeunload");
   await quit.dismiss();
+  await closing;
   expect(page.isClosed()).toBe(false);
 
   await page.evaluate(() => {

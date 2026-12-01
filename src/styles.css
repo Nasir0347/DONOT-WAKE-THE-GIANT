@@ -1208,8 +1208,23 @@ button.world-card:hover:not(:disabled) {
     0 4px #1e723d,
     0 8px 17px #081629ae;
 }
-.result-veil .menu-actions .primary {
-  flex-basis: 65%;
+.result-actions {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 18px auto 4px;
+  width: min(100%, 420px);
+}
+.result-actions .btn {
+  min-width: 0;
+  min-height: 44px;
+  white-space: normal;
+}
+.result-actions [data-action="next"],
+.result-actions [data-action="reward"],
+.result-actions p {
+  grid-column: 1 / -1;
 }
 .result-stats {
   display: flex;
@@ -1366,8 +1381,8 @@ button.world-card:hover:not(:disabled) {
   .result-veil .panel {
     width: 100%;
     margin: 0;
-    max-height: 72%;
-    padding: 11px;
+    max-height: 100%;
+    padding: clamp(12px, 4vw, 19px);
   }
   .cover .wordmark {
     bottom: 8%;
@@ -1430,6 +1445,22 @@ button.world-card:hover:not(:disabled) {
   }
   .result-veil .panel h2 {
     margin: 7px 0 9px;
+  }
+  .result-veil .result-stars {
+    margin: 5px 0;
+  }
+  .result-veil .result-stars i {
+    width: clamp(28px, 4vw, 42px);
+  }
+  .result-actions {
+    gap: 9px;
+    margin-top: 12px;
+  }
+  .result-actions:has([data-action="next"]) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .result-actions [data-action="next"] {
+    grid-column: auto;
   }
 }
 @media (max-width: 560px) and (orientation: landscape) {
@@ -1566,18 +1597,26 @@ button.world-card:hover:not(:disabled) {
 .result-veil .panel {
   display: flex;
   flex-direction: column;
-}
-.result-veil .panel > * {
-  order: 3;
+  overflow: hidden;
 }
 .result-veil .panel > .panel-top {
-  order: 0;
+  flex: none;
 }
-.result-veil .panel > .result-stars {
-  order: 1;
+.result-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
 }
-.result-veil .panel > h2 {
-  order: 2;
+.result-body > * {
+  flex: none;
+}
+.result-body > .result-stars {
+  order: -2;
+}
+.result-body > h2 {
+  order: -1;
 }
 .confetti {
   position: absolute;
@@ -1634,9 +1673,6 @@ button.world-card:hover:not(:disabled) {
 }
 .result-veil > .panel {
   position: relative;
-}
-.result-veil .menu-actions:has([data-action="next"]) .primary {
-  flex-basis: 100%;
 }
 @media (max-width: 900px) and (orientation: portrait) {
   .hero {

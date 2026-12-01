@@ -125,6 +125,22 @@ test("clears First Light through the live portal and saves the award", async ({
     page.getByRole("heading", { name: "Level Completed!" }),
   ).toBeVisible();
   await expect(page.locator(".award-list")).toContainText("First Escape");
+  const resultActions = page.locator(".result-actions");
+  const next = resultActions.getByRole("button", { name: "Next level" });
+  for (const viewport of [
+    { width: 360, height: 640 },
+    { width: 667, height: 360 },
+  ]) {
+    await page.setViewportSize(viewport);
+    for (const name of ["Next level", "Replay", "Menu"]) {
+      const button = resultActions.getByRole("button", { name, exact: true });
+      await expect(button).toBeInViewport({ ratio: 0.95 });
+      expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    }
+  }
+  await next.click();
+  await expect(page.locator(game)).toHaveAttribute("data-screen", "play");
+  await expect(page.getByText("Level 2", { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.locator(game)).toHaveAttribute("data-screen", "home");
 });

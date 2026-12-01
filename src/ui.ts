@@ -142,8 +142,10 @@ function wrap(
   body: string,
   back = "home",
   panelClass = "",
+  footer = "",
 ) {
-  return `<section class="panel ${panelClass}" aria-label="${title}"><div class="panel-top"><button class="icon-button" data-action="${back}" aria-label="Back">${icon("back")}</button><span class="eyebrow">${label}</span><button class="icon-button" data-action="home" aria-label="Home">${icon("home")}</button></div><h2>${title}</h2>${body}</section>`;
+  const content = `<h2>${title}</h2>${body}`;
+  return `<section class="panel ${panelClass}" aria-label="${title}"><div class="panel-top"><button class="icon-button" data-action="${back}" aria-label="Back">${icon("back")}</button><span class="eyebrow">${label}</span><button class="icon-button" data-action="home" aria-label="Home">${icon("home")}</button></div>${footer ? `<div class="result-body">${content}</div>${footer}` : content}</section>`;
 }
 const logo = (large = false) =>
   `<div class="wordmark ${large ? "wordmark-large" : ""}">${large ? `<i class="crown">${icon("crown")}</i>` : ""}<span>DON’T WAKE</span><strong>THE GIANT</strong></div>`;
@@ -357,8 +359,10 @@ export class UI {
    ${won && r ? `<div class="result-stars" aria-label="${r.stars} stars">${[0, 1, 2].map((i) => `<i class="${i < r.stars ? "earned" : ""}">${icon("star")}</i>`).join("")}</div><p class="star-rule">Escape · 65% quiet time · Peak under 55% and under 90s</p>` : ""}${row}
    ${endless ? `<p>Run ${Math.floor(v.total.time)}s · ${Math.floor(v.total.distance)}m · Best ${save.endless.points} points</p>` : ""}
    ${sim.awards.size ? `<p class="award-list">${[...sim.awards].join(" · ")}</p>` : ""}
-   ${!won && v.retryHint ? `<details class="retry-hint"><summary>${icon("info")} Show a retry hint</summary><p>${v.retryHint}</p></details>` : ""}
-   <div class="menu-actions">${next ? btn("next", l.mode === "rush" ? "Next checkpoint" : l.mode === "story" ? "Next level" : "Next chamber", "primary") : ""}${btn("restart", won ? "Replay" : "Retry", won ? "" : "primary")}${won && v.reward ? btn("reward", "Watch ad for 15 bonus shards", "primary", v.ad) : ""}${btn("home", icon("home") + " Menu")}${v.ad ? '<p role="status">Waiting for advertisement…</p>' : ""}</div>`,
+   ${!won && v.retryHint ? `<details class="retry-hint"><summary>${icon("info")} Show a retry hint</summary><p>${v.retryHint}</p></details>` : ""}`,
+        "home",
+        "",
+        `<div class="result-actions">${next ? btn("next", l.mode === "rush" ? "Next checkpoint" : l.mode === "story" ? "Next level" : "Next chamber", "primary") : ""}${btn("restart", won ? "Replay" : "Retry", won ? "" : "primary")}${btn("home", icon("home") + " Menu")}${won && v.reward ? btn("reward", "Watch ad for 15 bonus shards", "primary", v.ad) : ""}${v.ad ? '<p role="status">Waiting for advertisement…</p>' : ""}</div>`,
       );
     }
     if (screen === "error")

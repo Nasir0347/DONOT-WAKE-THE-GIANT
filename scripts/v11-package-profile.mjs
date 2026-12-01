@@ -54,7 +54,11 @@ try {
     ["desktop", 1366, 768, false],
     ["phone-emulation", 390, 844, true],
   ]) {
-    for (let trial = 1; trial <= 5; trial++) {
+    for (
+      let trial = 1;
+      trial <= Number(process.env.GIANT_PROFILE_TRIALS ?? 5);
+      trial++
+    ) {
       const order =
         trial % 2 ? ["baseline", "candidate"] : ["candidate", "baseline"];
       for (const build of order) {
@@ -94,6 +98,34 @@ try {
               timing.contextReady ??= performance.now();
             return ctx;
           };
+          timing.glStartup = {};
+          for (const name of [
+            "compileShader",
+            "linkProgram",
+            "getProgramParameter",
+            "getShaderParameter",
+            "bufferData",
+            "texImage2D",
+            "texSubImage2D",
+          ]) {
+            const original = proto[name];
+            proto[name] = function (...args) {
+              if (timing.firstPlayable !== null)
+                return original.apply(this, args);
+              const start = performance.now();
+              const result = original.apply(this, args);
+              const elapsed = performance.now() - start;
+              const entry = (timing.glStartup[name] ??= {
+                count: 0,
+                sum: 0,
+                max: 0,
+              });
+              entry.count++;
+              entry.sum += elapsed;
+              entry.max = Math.max(entry.max, elapsed);
+              return result;
+            };
+          }
           window.releaseTiming = timing;
           window.addEventListener(
             "keydown",
@@ -170,6 +202,22 @@ try {
         await page
           .locator('#interface[data-screen="play"]')
           .waitFor({ timeout: 60000 });
+        if (trial > 5) {
+          const startup = await page.evaluate(() => {
+            const t = window.releaseTiming;
+            return {
+              firstPlayable: t.firstPlayable,
+              firstDraw: t.firstDraw,
+              contextReady: t.contextReady,
+              glStartup: t.glStartup,
+            };
+          });
+          const row = { build, profile, trial, ...startup };
+          samples.push(row);
+          console.log(JSON.stringify(row));
+          await context.close();
+          continue;
+        }
         await page.waitForFunction(
           () => {
             const t = window.releaseTiming;
@@ -192,6 +240,7 @@ try {
           const ext = gl.getExtension("WEBGL_debug_renderer_info");
           return {
             firstDraw: t.firstDraw,
+            glStartup: t.glStartup,
             contextReady: t.contextReady,
             navigationResponseEnd:
               performance.getEntriesByType("navigation")[0].responseEnd,

@@ -18,7 +18,13 @@ import {
   type StoragePort,
 } from "./save";
 import { GameScene } from "./scene";
-import { idle, score, Simulation, type Input } from "./simulation";
+import {
+  catchDuration,
+  idle,
+  score,
+  Simulation,
+  type Input,
+} from "./simulation";
 import { icon, modeInfo, UI, type Screen, type View } from "./ui";
 import "./styles.css";
 
@@ -349,6 +355,8 @@ async function advertise(kind: "midgame" | "rewarded") {
   return ok;
 }
 async function action(value: string) {
+  if (screen === "play" && sim.catching && sim.catching.age < catchDuration)
+    return;
   if (value === "reload") {
     location.reload();
     return;
@@ -505,7 +513,10 @@ async function action(value: string) {
     scene.setSkin(skins[n].color);
     previewAge = 1;
   }
-  if (prefix === "skin" && saves.purchase(n)) {
+  if (prefix === "skin") {
+    const wasOwned = saves.value.owned.includes(n);
+    if (!saves.purchase(n)) return;
+    if (!wasOwned) audio.event({ type: "skin", p: sim.player });
     previewSkin = n;
     scene.setSkin(skins[n].color);
     drawUI();
@@ -544,6 +555,10 @@ ui.root.addEventListener("change", (e) => {
 });
 
 window.addEventListener("keydown", (e) => {
+  if (screen === "play" && sim.catching && sim.catching.age < catchDuration) {
+    if (gameKeys.has(inputCode(e))) e.preventDefault();
+    return;
+  }
   const code = inputCode(e);
   if (
     !running ||
@@ -739,7 +754,7 @@ function frame(now: number) {
     }
     for (const e of sim.events) {
       scene.effect(e);
-      audio.event(e);
+      audio.event(e, sim.player);
       if (e.text) ui.toast(e.text);
     }
     sim.events.length = 0;
@@ -767,7 +782,8 @@ function frame(now: number) {
       hudTime = 0;
       ui.tick(view());
     }
-    if (sim.outcome) finish();
+    if (sim.outcome && (!sim.catching || sim.catching.age >= catchDuration))
+      finish();
   }
   if (screen === "home") audio.update(0, 0, false);
   scene.paint(presentation ?? sim, dt, playing, elapsed);
@@ -859,6 +875,9 @@ async function start() {
       gameMetrics: () => ({
         ...scene.stats(),
         firstPaint,
+        catchAge: sim.catching?.age ?? null,
+        grip: scene.gripEngaged,
+        torch: scene.torchVisible,
         longTasks,
         x: sim.player.x,
         z: sim.player.z,

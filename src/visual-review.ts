@@ -70,6 +70,25 @@ export function installVisualReview(hooks: Hooks) {
           Object.assign(sim.player, sim.level.hides[0]);
           break;
         }
+        case "torch": {
+          hooks.load(campaign[0]);
+          const sim = hooks.current();
+          const g = sim.guardians[0];
+          g.echo = { x: 2, z: -1 };
+          g.facing = Math.atan2(g.echo.x - g.pos.x, g.echo.z - g.pos.z);
+          sim.transition(g, "Searching");
+          break;
+        }
+        case "catch": {
+          hooks.load(campaign[0]);
+          const sim = hooks.current(),
+            g = sim.guardians[0];
+          sim.player = { x: g.pos.x + 0.25, z: g.pos.z + 0.37 };
+          sim.transition(g, "Chasing");
+          if (!sim.tryCatch(g))
+            throw Error("Fixture did not meet catch eligibility");
+          break;
+        }
         case "warning":
         case "chase": {
           hooks.load(campaign[3]);

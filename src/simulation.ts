@@ -33,6 +33,39 @@ function playerHitsBox(
   const dz = Math.max(0, Math.abs(z - cz) - hz);
   return dx * dx + dz * dz < playerRadius * playerRadius;
 }
+export const catchDuration = 0.85;
+export const torchHalfAngle = 0.3;
+function rayBox(
+  x: number,
+  z: number,
+  dx: number,
+  dz: number,
+  cx: number,
+  cz: number,
+  hx: number,
+  hz: number,
+  limit: number,
+) {
+  let near = 0,
+    far = limit;
+  if (Math.abs(dx) < 0.00001) {
+    if (Math.abs(x - cx) >= hx) return limit;
+  } else {
+    const a = (cx - hx - x) / dx,
+      b = (cx + hx - x) / dx;
+    near = Math.max(near, Math.min(a, b));
+    far = Math.min(far, Math.max(a, b));
+  }
+  if (Math.abs(dz) < 0.00001) {
+    if (Math.abs(z - cz) >= hz) return limit;
+  } else {
+    const a = (cz - hz - z) / dz,
+      b = (cz + hz - z) / dz;
+    near = Math.max(near, Math.min(a, b));
+    far = Math.min(far, Math.max(a, b));
+  }
+  return near < far ? near : limit;
+}
 const visionRange = 4.8;
 const searchRadius = 1.1;
 export type State =
@@ -97,6 +130,13 @@ export type Event = {
     | "ice-step"
     | "push"
     | "trap-cue"
+    | "trap-active"
+    | "torch"
+    | "catch"
+    | "jump"
+    | "land"
+    | "bonus"
+    | "skin"
     | "wake"
     | "stomp"
     | "portal"
@@ -153,6 +193,7 @@ export class Simulation {
   reason = "";
   failureCause: FailureCause | null = null;
   portal = false;
+  catching?: { guardian: Guardian; at: Point; height: number; age: number };
   private timedTiles: Tile[];
   private trapCues = new Map<Tile, number>();
   stepAge = 0;
@@ -205,7 +246,8 @@ export class Simulation {
     if (kind === "glass" && power >= 25) this.lastGlass = this.time;
     this.noise = Math.min(100, this.noise + power);
     this.peak = Math.max(this.peak, this.noise);
-    if (power >= 7 || kind === "step") this.emit(kind, p, power);
+    if (power >= 7 || kind === "step" || kind === "ice-step")
+      this.emit(kind, p, power);
     for (const g of this.guardians) {
       const d = distance(g.pos, p);
       if (d > radius) continue;
@@ -228,17 +270,144 @@ export class Simulation {
       !this.boxes.some((b) => key(b) === key(p))
     );
   }
-  sight(a: Point, b: Point) {
-    const samples = Math.ceil(distance(a, b) * 4);
-    for (let j = 1; j < samples; j++) {
-      const f = j / samples;
+  obscures(x: number, z: number) {
+    if (
+      Math.abs(x) >= 6.5 ||
+      Math.abs(z) >= 5.5 ||
+      this.walls.has(Math.round(x) + "," + Math.round(z))
+    )
+      return true;
+    for (const box of this.boxes)
       if (
-        !this.open(
-          round({ x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f }),
-        )
+        Math.abs(x - box.x) < crateHalfSize &&
+        Math.abs(z - box.z) < crateHalfSize
       )
-        return false;
+        return true;
+    for (const p of this.level.hides)
+      if (
+        Math.abs(z - p.z - hidePost.z) < hidePost.halfZ &&
+        Math.abs(Math.abs(x - p.x) - hidePost.x) < hidePost.halfX
+      )
+        return true;
+    const exit = this.level.exit;
+    const dx = Math.abs(x - exit.x),
+      dz = Math.abs(z - exit.z - portalPost.z);
+    return (
+      (dz < portalPost.halfZ &&
+        Math.abs(dx - portalPost.x) < portalPost.halfX) ||
+      (!this.portal && dz < portalSeal.halfZ && dx < portalSeal.halfX)
+    );
+  }
+  private clearDistance(
+    x: number,
+    z: number,
+    dx: number,
+    dz: number,
+    limit: number,
+  ) {
+    let reach = limit;
+    if (Math.abs(x) >= 6.5 || Math.abs(z) >= 5.5) return 0;
+    if (dx !== 0) reach = Math.min(reach, ((dx > 0 ? 6.5 : -6.5) - x) / dx);
+    if (dz !== 0) reach = Math.min(reach, ((dz > 0 ? 5.5 : -5.5) - z) / dz);
+    for (const wall of this.level.walls)
+      reach = rayBox(
+        x,
+        z,
+        dx,
+        dz,
+        wall.x,
+        wall.z,
+        wallHalfSize,
+        wallHalfSize,
+        reach,
+      );
+    for (const box of this.boxes)
+      reach = rayBox(
+        x,
+        z,
+        dx,
+        dz,
+        box.x,
+        box.z,
+        crateHalfSize,
+        crateHalfSize,
+        reach,
+      );
+    for (const hide of this.level.hides) {
+      for (let side = -1; side <= 1; side += 2)
+        reach = rayBox(
+          x,
+          z,
+          dx,
+          dz,
+          hide.x + side * hidePost.x,
+          hide.z + hidePost.z,
+          hidePost.halfX,
+          hidePost.halfZ,
+          reach,
+        );
     }
+    const { x: ex, z: ez } = this.level.exit;
+    for (let side = -1; side <= 1; side += 2)
+      reach = rayBox(
+        x,
+        z,
+        dx,
+        dz,
+        ex + side * portalPost.x,
+        ez + portalPost.z,
+        portalPost.halfX,
+        portalPost.halfZ,
+        reach,
+      );
+    if (!this.portal)
+      reach = rayBox(
+        x,
+        z,
+        dx,
+        dz,
+        ex,
+        ez + portalPost.z,
+        portalSeal.halfX,
+        portalSeal.halfZ,
+        reach,
+      );
+    return reach;
+  }
+  sight(a: Point, b: Point) {
+    const dx = b.x - a.x,
+      dz = b.z - a.z;
+    const d = Math.hypot(dx, dz);
+    return !d || this.clearDistance(a.x, a.z, dx / d, dz / d, d) >= d;
+  }
+  torchAim(g: Guardian) {
+    return g.state === "Searching"
+      ? g.facing + Math.sin(g.age * 4.2) * 0.55
+      : g.facing;
+  }
+  torchRay(x: number, z: number, angle: number, limit: number) {
+    return this.clearDistance(x, z, Math.sin(angle), Math.cos(angle), limit);
+  }
+  tryCatch(g: Guardian) {
+    if (
+      this.outcome ||
+      this.hidden ||
+      (g.state !== "Chasing" &&
+        (g.state !== "Investigating" || this.time <= 2)) ||
+      distance(g.pos, this.player) >= 0.51 ||
+      !this.sight(g.pos, this.player)
+    )
+      return false;
+    this.catching = {
+      guardian: g,
+      at: { ...this.player },
+      height: this.height,
+      age: 0,
+    };
+    this.outcome = "fail";
+    this.failureCause = "guardian";
+    this.reason = "The guardian caught Glim.";
+    this.emit("catch", this.player);
     return true;
   }
   sightRange(at: Point) {
@@ -262,12 +431,16 @@ export class Simulation {
   visionRay(g: Guardian, angle: number) {
     const x = Math.sin(angle),
       z = Math.cos(angle);
-    for (let length = 0.22; length <= visionRange; length += 0.22) {
-      const p = { x: g.pos.x + x * length, z: g.pos.z + z * length };
-      if (!this.open(round(p)) || length > this.sightRange(p))
-        return length - 0.22;
+    const clear = this.clearDistance(g.pos.x, g.pos.z, x, z, visionRange);
+    if (this.level.world !== 5) return clear;
+    for (let length = 2.36; length <= clear; length += 0.18) {
+      if (
+        length >
+        this.sightRange({ x: g.pos.x + x * length, z: g.pos.z + z * length })
+      )
+        return length - 0.18;
     }
-    return visionRange;
+    return clear;
   }
   reflect(origin: Point) {
     const candidates = [
@@ -322,6 +495,8 @@ export class Simulation {
     g.age = 0;
     g.repath = 0;
     if (state === "Awake") this.emit("wake", g.pos, 34);
+    if (state === "Investigating" || state === "Searching")
+      this.emit("torch", g.pos);
     if (state === "Suspicious" || state === "Partially awake")
       this.emit("warning", g.pos);
   }
@@ -404,13 +579,7 @@ export class Simulation {
         break;
       case "Investigating":
         this.steer(g, g.echo, 0.72 + this.level.difficulty * 0.25, dt);
-        if (
-          d < 0.5 &&
-          !this.hidden &&
-          this.time > 2 &&
-          this.sight(g.pos, this.player)
-        )
-          this.fail("The guardian found Glim.");
+        if (this.tryCatch(g)) break;
         if (
           ready &&
           (distance(g.pos, g.echo) < 0.25 || g.age > 7) &&
@@ -425,8 +594,7 @@ export class Simulation {
         g.lost = visible ? 0 : g.lost + dt;
         this.steer(g, g.lastSeen, speed, dt);
         if (d < 1.12 && d > 0.54 && !this.hidden) this.close = true;
-        if (d < 0.51 && !this.hidden && this.sight(g.pos, this.player))
-          this.fail("The guardian caught Glim.");
+        if (this.tryCatch(g)) break;
         if (ready && g.lost > 0.85) {
           g.echo = { ...g.lastSeen };
           this.transition(g, "Searching");
@@ -557,17 +725,26 @@ export class Simulation {
     return false;
   }
   update(dt: number, input: Input) {
-    if (this.outcome) return;
+    if (this.outcome) {
+      if (this.catching && this.catching.age < catchDuration) {
+        this.catching.age = Math.min(catchDuration, this.catching.age + dt);
+        if (this.catching.age === catchDuration) this.emit("fail");
+      }
+      return;
+    }
     this.time += dt;
     for (const tile of this.timedTiles) {
-      if (hazardState(tile, this.time) !== "warning") continue;
+      const phase = hazardState(tile, this.time);
+      if (phase !== "warning" && phase !== "active") continue;
       const dx = tile.x - this.player.x,
         dz = tile.z - this.player.z;
       if (dx * dx + dz * dz > 2.56) continue;
-      const cycle = Math.floor((this.time + tile.phase) / 4);
+      const cycle =
+        Math.floor((this.time + tile.phase) / 4) * 2 +
+        Number(phase === "active");
       if (this.trapCues.get(tile) !== cycle) {
         this.trapCues.set(tile, cycle);
-        this.emit("trap-cue", tile);
+        this.emit(phase === "warning" ? "trap-cue" : "trap-active", tile);
         break;
       }
     }
@@ -652,6 +829,7 @@ export class Simulation {
     if (input.jump && this.level.jump && this.height === 0 && !this.hidden) {
       this.vertical = 4.6;
       this.height = 0.01;
+      this.emit("jump");
     }
     if (this.height > 0) {
       this.height += this.vertical * dt;
@@ -659,7 +837,7 @@ export class Simulation {
       if (this.height <= 0) {
         this.height = 0;
         this.vertical = 0;
-        this.sound(this.player, 13, 6);
+        this.sound(this.player, 13, 6, "land");
       }
     }
     const x = this.player.x + this.velocity.x * dt,
@@ -734,7 +912,7 @@ export class Simulation {
         this.bonusRemaining.delete(key(p))
       ) {
         this.bonusCollected++;
-        this.emit("collect", p, undefined, "Bonus crystal!");
+        this.emit("bonus", p, undefined, "Bonus crystal!");
       }
     }
     for (const p of this.level.treasures)

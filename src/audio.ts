@@ -1,10 +1,23 @@
 import type { Settings } from "./save";
 import type { Event } from "./simulation";
+import type { Point } from "./levels";
+
+const arpeggios = [
+  [146.83, 220, 174.61, 261.63, 196, 233.08, 174.61, 220],
+  [146.83, 196, 164.81, 220, 146.83, 123.47, 174.61, 196],
+  [110, 146.83, 130.81, 174.61, 110, 123.47, 98, 146.83],
+  [98, 146.83, 110, 164.81, 98, 130.81, 123.47, 82.41],
+];
+const pulseRates = [0.64, 0.51, 0.35, 0.25];
+export const masterGain = 0.8;
+
 export class Audio {
   ctx?: AudioContext;
   master?: GainNode;
   music?: GainNode;
   effects?: GainNode;
+  compressor?: DynamicsCompressorNode;
+  private voices = 0;
   noise?: AudioBuffer;
   platformMute = false;
   adMute = false;
@@ -23,8 +36,15 @@ export class Audio {
       this.master = ctx.createGain();
       this.music = ctx.createGain();
       this.effects = ctx.createGain();
-      this.music.connect(this.master);
-      this.effects.connect(this.master);
+      this.compressor = ctx.createDynamicsCompressor();
+      this.compressor.threshold.value = -15;
+      this.compressor.knee.value = 16;
+      this.compressor.ratio.value = 6;
+      this.compressor.attack.value = 0.004;
+      this.compressor.release.value = 0.17;
+      this.music.connect(this.compressor);
+      this.effects.connect(this.compressor);
+      this.compressor.connect(this.master);
       this.master.connect(ctx.destination);
       this.noise = ctx.createBuffer(
         1,
@@ -46,7 +66,7 @@ export class Audio {
     this.master.gain.setTargetAtTime(
       this.settings.mute || this.platformMute || this.adMute || this.background
         ? 0
-        : 0.68,
+        : masterGain,
       now,
       0.025,
     );
@@ -63,7 +83,8 @@ export class Audio {
     end = hz,
   ) {
     const c = this.ctx;
-    if (!c || !bus) return;
+    if (!c || !bus || this.voices >= 28) return;
+    this.voices++;
     const t = c.currentTime + when,
       o = c.createOscillator(),
       gain = c.createGain();
@@ -77,6 +98,9 @@ export class Audio {
     gain.connect(bus);
     o.start(t);
     o.stop(t + length + 0.02);
+    o.onended = () => {
+      this.voices--;
+    };
   }
   grit(vol: number, frequency: number) {
     const c = this.ctx;
@@ -93,10 +117,26 @@ export class Audio {
     gain.connect(this.effects);
     source.start();
   }
-  event(e: Event) {
+  private duck(amount: number) {
+    if (!this.ctx || !this.music) return;
+    const now = this.ctx.currentTime,
+      base = this.settings.music / 100;
+    const gain = this.music.gain;
+    gain.cancelScheduledValues(now);
+    gain.setTargetAtTime(base * amount, now, 0.026);
+    gain.setTargetAtTime(base, now + 0.22, 0.14);
+  }
+
+  event(e: Event, listener: Point = e.p) {
+    const falloff =
+      1 / (1 + Math.hypot(listener.x - e.p.x, listener.z - e.p.z) * 0.21);
+
     switch (e.type) {
       case "step":
-        this.grit((e.power ?? 1) * 0.017, 260);
+        this.grit(
+          Math.min(0.13, 0.026 + (e.power ?? 1) * 0.011),
+          (e.power ?? 1) >= 7 ? 640 : 430,
+        );
         break;
       case "ice-step":
         this.grit(0.065, 3300);
@@ -106,12 +146,40 @@ export class Audio {
         this.tone(113, 0.16, 0.075, "triangle", 0, this.effects, 71);
         break;
       case "trap-cue":
+        this.duck(0.64);
         this.tone(358, 0.11, 0.05, "triangle", 0, this.effects, 275);
         this.tone(488, 0.08, 0.035, "sine", 0.095);
         break;
+      case "jump":
+        this.tone(205, 0.11, 0.085, "sine", 0, this.effects, 331);
+        break;
+      case "land":
+        this.grit(0.19, 520);
+        this.tone(96, 0.11, 0.075, "triangle", 0, this.effects, 58);
+        break;
+      case "trap-active":
+        this.grit(0.18 * falloff, 580);
+        this.tone(138, 0.14, 0.082 * falloff, "triangle", 0, this.effects, 65);
+        break;
+      case "torch":
+        this.grit(0.086 * falloff, 1400);
+        this.tone(297, 0.2, 0.052 * falloff, "sine", 0, this.effects, 405);
+        break;
+      case "catch":
+        this.duck(0.33);
+        this.grit(0.2, 280);
+        this.tone(122, 0.3, 0.18, "triangle", 0, this.effects, 49);
+        this.tone(175, 0.24, 0.093, "sine", 0.23, this.effects, 89);
+        break;
+      case "bonus":
+      case "skin":
+        [659, 880, 1174, 1568].forEach((n, i) =>
+          this.tone(n, 0.32 - i * 0.027, 0.121, "sine", i * 0.045),
+        );
+        break;
       case "stomp":
-        this.grit(0.29, 230);
-        this.tone(88, 0.34, 0.15, "triangle", 0, this.effects, 33);
+        this.grit(0.37 * falloff, 230);
+        this.tone(88, 0.37, 0.22 * falloff, "triangle", 0, this.effects, 36);
         break;
       case "impact":
         this.grit(0.37, Math.min(4500, 180 + (e.power ?? 1) * 65));
@@ -131,6 +199,7 @@ export class Audio {
           );
         break;
       case "warning":
+        this.duck(0.52);
         this.tone(173, 0.43, 0.088, "triangle", 0, this.effects, 96);
         this.tone(254, 0.27, 0.044, "sine", 0.09);
         break;
@@ -160,7 +229,7 @@ export class Audio {
         );
         break;
       case "fail":
-        this.tone(246, 0.68, 0.15, "triangle", 0, this.effects, 48);
+        this.tone(178, 0.31, 0.1, "triangle", 0, this.effects, 72);
         break;
       case "hide":
         this.tone(382, 0.16, 0.045, "sine", 0, this.effects, 216);
@@ -177,24 +246,32 @@ export class Audio {
   update(tension: number, world: number, portal: boolean, sleeping = false) {
     if (!this.ctx || this.ctx.currentTime < this.next) return;
     const danger = tension >= 2;
-    const notes = [
-      [196, 293.66, 246.94, 349.23, 196, 261.63, 293.66, 220],
-      [147, 196, 185, 165, 147, 123, 185, 147],
-      [98, 146, 123, 123, 98, 110, 82, 110],
-      [98, 98, 146, 110, 98, 123, 98, 82],
-    ][tension];
-    const n = notes[this.beat++ % notes.length];
-    this.next = this.ctx.currentTime + [0.87, 0.6, 0.43, 0.27][tension];
+    const notes = arpeggios[tension];
+    const beat = this.beat++;
+    const n = notes[(beat + Math.floor(beat / 16) + world) % notes.length];
+    const pulse = pulseRates[tension];
+    this.next = this.ctx.currentTime + pulse;
     this.tone(
-      n,
-      danger ? 0.22 : 1.35,
-      danger ? 0.18 : 0.092,
+      n * (beat % 8 === 6 ? 2 : 1),
+      danger ? 0.24 : 1.18,
+      danger ? 0.2 : 0.154,
       danger ? "triangle" : "sine",
       0,
       this.music,
     );
-    if (this.beat % 4 === 1)
-      this.tone(n * 0.5, 1.4, 0.11, "sine", 0, this.music);
+    if (beat % 4 === 0) {
+      this.tone(
+        n / 2,
+        danger ? 0.41 : 1.72,
+        danger ? 0.19 : 0.142,
+        "sine",
+        0,
+        this.music,
+      );
+      if (!danger)
+        this.tone(n * 1.5, 1.19, 0.058, "sine", pulse * 0.39, this.music);
+    } else if (danger && beat % 2 === 0)
+      this.tone(n * 2, 0.14, 0.065, "triangle", pulse * 0.5, this.music);
     if (sleeping && tension === 0 && this.beat % 6 === 1) {
       this.grit(0.078, 120);
       this.tone(49, 0.8, 0.047, "triangle", 0, this.effects, 37);

@@ -20,6 +20,13 @@ import {
 } from "./levels";
 import { sandstone } from "./sandstone";
 import { visionHalfAngle, type Event, type Simulation } from "./simulation";
+import {
+  catchPose,
+  GuardianEffects,
+  makeBeam,
+  searchPower,
+  type Beam,
+} from "./guardian-visual";
 export type Quality = "auto" | "low" | "medium" | "high";
 const sizes = <M extends T.Object3D>(
   mesh: M,
@@ -109,7 +116,12 @@ type Giant = {
   brows: T.Mesh[];
   lids: T.Mesh[];
   elbows: T.Group[];
-  fingers: Array<{ hinge: T.Group; tip: T.Group; index: number }>;
+  fingers: Array<{ hinge: T.Group; tip: T.Group; index: number; side: number }>;
+  palms: T.Group[];
+  grips: T.Object3D[];
+  torch: T.Group;
+  beam: Beam;
+  torchBlend: number;
   eyeLight: T.MeshStandardMaterial;
   runeLight: T.MeshStandardMaterial;
   alertBlend: number;
@@ -119,6 +131,22 @@ type Giant = {
   search: T.Mesh;
 };
 export class GameScene {
+  private guardianEffects = new GuardianEffects();
+  private aim = new T.Vector3();
+  private hand = new T.Vector3();
+  private gripAt = new T.Vector3();
+  private target = new T.Vector3();
+  private reachSide?: number;
+  private armBefore = new T.Quaternion();
+  private elbowBefore = new T.Quaternion();
+  private lastGrip = new T.Vector3();
+  private hasGrip = false;
+  get gripEngaged() {
+    return this.hasGrip;
+  }
+  get torchVisible() {
+    return this.giants.some((giant) => giant.beam.visible);
+  }
   renderer: T.WebGLRenderer;
   scene = new T.Scene();
   camera = new T.PerspectiveCamera(36, 1, 0.1, 100);
@@ -894,7 +922,19 @@ export class GameScene {
     const arms: T.Group[] = [],
       elbows: T.Group[] = [],
       feet: T.Group[] = [];
-    const fingers: Array<{ hinge: T.Group; tip: T.Group; index: number }> = [];
+    const fingers: Giant["fingers"] = [];
+    const palms: T.Group[] = [],
+      grips: T.Object3D[] = [];
+    const torch = new T.Group();
+    const lampCase = this.mat(0x52331c, { metalness: 0.7, roughness: 0.44 });
+    const lampGlass = this.mat(0xffbd48, {
+      emissive: 0xff972d,
+      emissiveIntensity: 2.4,
+    });
+    const beam = makeBeam();
+    this.merged.push(beam.geometry);
+    this.materials.add(beam.material);
+    this.world.add(beam);
     for (const side of [-1, 1]) {
       const arm = place(new T.Group(), side * 1.095, 0.57, 0.08);
       torso.add(arm);
@@ -929,6 +969,17 @@ export class GameScene {
       r("carved", engraving, 0, -0.11, 0.734, 0.65, 0.092, 0.06, elbow);
       const palm = place(new T.Group(), 0, -0.28, 0.86);
       elbow.add(palm);
+      palms.push(palm);
+      const grip = place(new T.Object3D(), 0, -0.12, 0.37);
+      palm.add(grip);
+      grips.push(grip);
+      if (side > 0) {
+        palm.add(place(torch, 0.26, 0.16, 0.43));
+        r("carved", lampCase, 0, -0.05, -0.13, 0.29, 0.28, 0.48, torch);
+        r("carved", bronze, 0, 0.01, 0.045, 0.34, 0.29, 0.16, torch);
+        r("orb", lampGlass, 0, 0.01, 0.14, 0.22, 0.17, 0.1, torch);
+      }
+      torch.visible = false;
       r("carved", slate, 0, 0.03, 0.015, 0.9, 0.47, 0.73, palm);
       for (let index = 0; index < 4; index++) {
         const hinge = place(
@@ -942,7 +993,7 @@ export class GameScene {
         hinge.add(tip);
         r("carved", raised, 0, 0.01, 0.102, 0.164, 0.205, 0.245, hinge);
         r("carved", slate, 0, -0.007, 0.093, 0.149, 0.18, 0.214, tip);
-        fingers.push({ hinge, tip, index });
+        fingers.push({ hinge, tip, index, side: Number(side > 0) });
       }
       const thumb = r(
         "carved",
@@ -1033,6 +1084,11 @@ export class GameScene {
       lids,
       elbows,
       fingers,
+      palms,
+      grips,
+      torch,
+      beam,
+      torchBlend: 0,
       eyeLight,
       runeLight,
       alertBlend: 0,
@@ -1127,6 +1183,8 @@ export class GameScene {
     });
   }
   load(level: Level, quality: Quality, color: number) {
+    this.reachSide = undefined;
+    this.hasGrip = false;
     this.light?.shadow.dispose();
     for (const g of this.merged) g.dispose();
     this.merged = [];
@@ -2037,7 +2095,7 @@ export class GameScene {
     }
     if (e.type === "wake") this.shake = 0.37;
     if (e.type === "stomp") this.shake = Math.max(this.shake, 0.09);
-    if (["collect", "wake", "win", "portal"].includes(e.type)) {
+    if (["collect", "bonus", "wake", "win", "portal"].includes(e.type)) {
       const count = e.type === "win" ? 42 : e.type === "wake" ? 26 : 12;
       for (let j = 0; j < count; j++) {
         const i = this.burstIndex++ % this.bursts.length;
@@ -2057,6 +2115,8 @@ export class GameScene {
     }
   }
   resetVisuals() {
+    this.reachSide = undefined;
+    this.hasGrip = false;
     this.ringsAge.fill(0);
     this.burstAge.fill(0);
     for (const mesh of [...this.rings, ...this.bursts]) mesh.visible = false;
@@ -2237,6 +2297,10 @@ export class GameScene {
     this.gate.scale.x = 1.37 + Math.sin(anim * 3.3) * 0.09;
     this.giants.forEach((g, i) => {
       const s = sim.guardians[i];
+      const caught =
+        playing && sim.catching?.guardian === s ? sim.catching : undefined;
+      g.palms[0].rotation.set(0, 0, 0);
+      g.palms[1].rotation.set(0, 0, 0);
       const scenic = hero || won || failed;
       place(
         g.root,
@@ -2340,7 +2404,119 @@ export class GameScene {
         }
         vertices.needsUpdate = true;
       }
-      g.ring.visible = scanning || active;
+      const torchPower =
+        playing && !this.cover && !caught ? searchPower(s.state) : 0;
+      g.torchBlend += (torchPower - g.torchBlend) * Math.min(1, dt * 8);
+      g.torch.visible = playing && g.torchBlend > 0.025 && !caught;
+      if (g.torch.visible) {
+        const angle = sim.torchAim(s);
+        g.palms[1].getWorldPosition(this.hand);
+        this.aim.set(
+          this.hand.x + Math.sin(angle) * 3.1,
+          0.12,
+          this.hand.z + Math.cos(angle) * 3.1,
+        );
+        g.palms[1].lookAt(this.aim);
+        g.torch.getWorldPosition(this.hand);
+        g.torch.getWorldDirection(this.aim);
+        this.guardianEffects.drawBeam(
+          g.beam,
+          sim,
+          this.hand,
+          Math.atan2(this.aim.x, this.aim.z),
+          g.torchBlend,
+          this.quality === "low" ? 2.8 : 3.8,
+          this.quality !== "low" && !this.reduced,
+        );
+      } else g.beam.visible = false;
+      if (caught) {
+        const pose = catchPose(caught.age, this.reduced);
+        this.target.set(
+          caught.at.x,
+          caught.height + 0.48 + pose.lift,
+          caught.at.z,
+        );
+        if (this.reachSide === undefined) {
+          this.reachSide = -1;
+          const nearest = caught.at.x < s.pos.x ? 0 : 1;
+          for (const side of [nearest, 1 - nearest]) {
+            g.arms[side].getWorldPosition(this.hand);
+            g.grips[side].getWorldPosition(this.gripAt);
+            if (
+              !sim.sight({ x: this.hand.x, z: this.hand.z }, caught.at) ||
+              !sim.sight({ x: this.gripAt.x, z: this.gripAt.z }, caught.at)
+            )
+              continue;
+            this.armBefore.copy(g.arms[side].quaternion);
+            this.elbowBefore.copy(g.elbows[side].quaternion);
+            const canReach = this.guardianEffects.reach(
+              g.arms[side],
+              g.elbows[side],
+              g.palms[side],
+              g.grips[side],
+              this.target,
+              side,
+            );
+            g.arms[side].quaternion.copy(this.armBefore);
+            g.elbows[side].quaternion.copy(this.elbowBefore);
+            if (canReach) {
+              this.reachSide = side;
+              break;
+            }
+          }
+        }
+        const side = this.reachSide;
+        if (side >= 0) {
+          g.grips[side].getWorldPosition(this.gripAt);
+          this.aim.copy(this.gripAt).lerp(this.target, pose.reach);
+          this.armBefore.copy(g.arms[side].quaternion);
+          this.elbowBefore.copy(g.elbows[side].quaternion);
+          if (
+            this.guardianEffects.reach(
+              g.arms[side],
+              g.elbows[side],
+              g.palms[side],
+              g.grips[side],
+              this.aim,
+              side,
+            )
+          ) {
+            g.grips[side].getWorldPosition(this.gripAt);
+            g.elbows[side].getWorldPosition(this.hand);
+            const elbow = { x: this.hand.x, z: this.hand.z };
+            g.arms[side].getWorldPosition(this.aim);
+            const clear =
+              sim.sight({ x: this.aim.x, z: this.aim.z }, elbow) &&
+              sim.sight(elbow, { x: this.gripAt.x, z: this.gripAt.z });
+            if (clear) {
+              for (const finger of g.fingers)
+                if (finger.side === side) {
+                  finger.hinge.rotation.x = 0.15 + 0.83 * pose.grip;
+                  finger.tip.rotation.x = 0.16 + 0.78 * pose.grip;
+                }
+              if (pose.contact && this.gripAt.distanceTo(this.target) < 0.14) {
+                this.lastGrip.copy(this.gripAt);
+                this.hasGrip = true;
+              }
+            } else {
+              g.arms[side].quaternion.copy(this.armBefore);
+              g.elbows[side].quaternion.copy(this.elbowBefore);
+            }
+          }
+        } else {
+          g.head.rotation.x -= Math.sin(Math.PI * pose.reach) * 0.35;
+          g.arms[0].rotation.x += Math.sin(Math.PI * pose.reach) * 0.27;
+        }
+        if (this.hasGrip) {
+          this.player.position.set(
+            this.lastGrip.x,
+            this.lastGrip.y - 0.48,
+            this.lastGrip.z,
+          );
+          this.orb.position.y = 0;
+        }
+      }
+      g.ring.visible = !caught && (scanning || active);
       g.ring.scale.setScalar(1.85 + Math.sin(anim * 3) * 0.18);
     });
     this.flames.forEach((flame, index) => {

@@ -115,8 +115,8 @@ const obj = (x: unknown): Record<string, unknown> =>
     : {};
 const defaultSettings: Settings = {
   mute: false,
-  music: 45,
-  effects: 75,
+  music: 65,
+  effects: 85,
   quality: "auto",
   reduced: false,
   shake: true,

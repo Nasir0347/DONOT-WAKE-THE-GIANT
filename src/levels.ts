@@ -551,7 +551,10 @@ export const hidePost = { x: 0.4, z: -0.38, halfX: 0.115, halfZ: 0.12 };
 export const portalPost = { x: 0.55, z: -0.43, halfX: 0.13, halfZ: 0.22 };
 export const portalSeal = { halfX: 0.43, halfZ: 0.09 };
 
-export function hazardState(t: Tile, time: number) {
+export function hazardState(
+  t: Tile,
+  time: number,
+): "active" | "warning" | "recovery" | "idle" {
   const phase = hazardCycle(t, time);
   if (phase >= 2.5) return "active";
   if (phase >= 1.8) return "warning";

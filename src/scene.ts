@@ -81,6 +81,12 @@ const hazardGlyphs: Record<Hazard, string> = {
   boulder: "●",
   vines: "⌇",
 };
+const trapEdgeColors = {
+  idle: new T.Color(0x514857),
+  warning: new T.Color(0xffcb75),
+  active: new T.Color(0xff6734),
+  recovery: new T.Color(0x8e8469),
+};
 
 const cosmeticKind: Record<number, string> = {
   0xffaf50: "crown",
@@ -196,6 +202,9 @@ export class GameScene {
   boxes: T.Mesh[] = [];
   tileMeshes = new Map<string, T.Mesh>();
   trapProps = new Map<string, T.Group>();
+  private trapEdges?: T.InstancedMesh;
+  private trapEdgeIds = new Map<string, number>();
+  private trapEdgePhases: string[] = [];
   rings: T.Mesh[] = [];
   bursts: T.Mesh[] = [];
   sparks!: T.Points;
@@ -300,6 +309,20 @@ export class GameScene {
       case "plate":
         g = new T.BoxGeometry(1, 1, 1);
         break;
+      case "trapEdge": {
+        const width = hazardHalfSize * 2;
+        const border = 0.035;
+        const sides = [0, 1, 2, 3].map((side) => {
+          const strip = new T.PlaneGeometry(width - border * 2, border);
+          strip.rotateX(-Math.PI / 2);
+          strip.translate(0, 0, hazardHalfSize - border / 2);
+          strip.rotateY((side * Math.PI) / 2);
+          return strip;
+        });
+        g = mergeGeometries(sides)!;
+        sides.forEach((side) => side.dispose());
+        break;
+      }
       case "carved": {
         const stone = new RoundedBoxGeometry(1, 1, 1, 2, 0.15);
         const vertex = stone.getAttribute("position");
@@ -1031,6 +1054,7 @@ export class GameScene {
         r("carved", lampCase, 0, -0.05, -0.13, 0.29, 0.28, 0.48, torch);
         r("carved", bronze, 0, 0.008, 0.074, 0.39, 0.34, 0.17, torch);
         r("orb", lampGlass, 0, 0.01, 0.165, 0.31, 0.23, 0.115, torch);
+        this.glow(torch, 0xffaa48, 0, 0.01, 0.215, 0.69, 0.56);
       }
       torch.visible = false;
       r("carved", slate, 0, 0.03, 0.015, 0.9, 0.47, 0.73, palm);
@@ -1480,6 +1504,10 @@ export class GameScene {
     this.treasure.clear();
     this.tileMeshes.clear();
     this.trapProps.clear();
+    this.trapEdges?.dispose();
+    this.trapEdges = undefined;
+    this.trapEdgeIds.clear();
+    this.trapEdgePhases = [];
     this.level = level;
     this.setQuality(quality);
     const [, , wall, rune, sky, trim] = themes[level.world];
@@ -2023,6 +2051,28 @@ export class GameScene {
       }
     }
     this.mergeTrapParts(frames, hardware, this.world);
+    if (this.trapProps.size) {
+      const metalEdge = new T.MeshBasicMaterial({ color: 0xffffff });
+      this.materials.add(metalEdge);
+      this.trapEdges = new T.InstancedMesh(
+        this.geo("trapEdge"),
+        metalEdge,
+        this.trapProps.size,
+      );
+      const matrix = new T.Matrix4();
+      for (const tile of level.tiles) {
+        const id = key(tile);
+        if (!this.trapProps.has(id)) continue;
+        const index = this.trapEdgeIds.size;
+        this.trapEdgeIds.set(id, index);
+        this.trapEdges.setMatrixAt(
+          index,
+          matrix.makeTranslation(tile.x, 0.077, tile.z),
+        );
+        this.trapEdges.setColorAt(index, trapEdgeColors.idle);
+      }
+      this.world.add(this.trapEdges);
+    }
     this.markSurfaces(level);
     this.portal = new T.Group();
     place(this.portal, level.exit.x, 0.055, level.exit.z + portalPost.z);
@@ -2541,7 +2591,7 @@ export class GameScene {
       const mat = m.material as T.MeshStandardMaterial;
       const prop = this.trapProps.get(id);
       const motion = prop ? trapMotion(tile, sim.time) : undefined;
-      const phase = motion?.phase ?? "idle";
+      const phase: keyof typeof trapEdgeColors = motion?.phase ?? "idle";
       mat.emissiveIntensity =
         phase === "active"
           ? 0.84
@@ -2555,18 +2605,24 @@ export class GameScene {
       if (phase === "warning") mat.emissive.setHex(0xffba63);
       else mat.emissive.copy(mat.color);
       if (!prop || !motion) continue;
+      const edgeIndex = this.trapEdgeIds.get(id)!;
+      if (this.trapEdges && this.trapEdgePhases[edgeIndex] !== phase) {
+        this.trapEdgePhases[edgeIndex] = phase;
+        this.trapEdges.setColorAt(edgeIndex, trapEdgeColors[phase]);
+        this.trapEdges.instanceColor!.needsUpdate = true;
+      }
       const body = prop;
       const { active, warning, recovery } = motion;
       if (tile.kind === "gear") {
         body.position.y = active ? 0.155 : 0.074 + warning * 0.075;
         body.rotation.y = this.reduced ? 0 : motion.gearAngle;
       } else if (tile.kind === "barrier") {
-        body.position.y = active ? 0.73 : 0.075 + warning * 0.48;
+        body.position.y = active ? 0.73 : 0.075 + warning * 0.6;
       } else if (tile.kind === "boulder") {
         const travel = this.reduced ? 0 : motion.roll * 0.28;
         body.position.set(
           -0.14 + travel,
-          active ? 0.35 : -0.23 + warning * 0.3,
+          active ? 0.33 : -0.23 + warning * 0.49,
           0,
         );
         body.rotation.z = -travel / 0.29;
@@ -2744,7 +2800,7 @@ export class GameScene {
           this.hand,
           Math.atan2(this.aim.x, this.aim.z),
           g.torchBlend,
-          this.quality === "low" ? 2.8 : 3.8,
+          this.quality === "low" ? 3.65 : 4.65,
           this.quality !== "low" && !this.reduced,
         );
       } else g.beam.visible = false;
@@ -2924,9 +2980,10 @@ export class GameScene {
     this.focus.z += (targetZ - this.focus.z) * factor;
     this.shake = Math.max(0, this.shake - dt * 0.63);
     const shake = this.reduced || !this.allowShake ? 0 : this.shake;
-    const cameraDistance = portrait ? 1.06 + f * 0.67 : f * 0.96;
+    const portraitZoom = clamp((this.aspect - 0.51) * 0.42, 0, 0.07);
+    const cameraDistance = portrait ? 1.06 + f * 0.67 - portraitZoom : f * 0.96;
     this.camera.position.set(
-      this.focus.x + 2.45 + Math.sin(t * 65) * shake,
+      this.focus.x + (portrait ? 1.1 : 2.45) + Math.sin(t * 65) * shake,
       12.9 * cameraDistance,
       14.85 * cameraDistance + this.focus.z,
     );

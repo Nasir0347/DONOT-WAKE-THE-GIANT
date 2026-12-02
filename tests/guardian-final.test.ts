@@ -100,6 +100,9 @@ describe("guardian interaction", () => {
     const positions = beam.geometry.getAttribute("position");
     for (let i = 0; i < positions.count; i++)
       expect(positions.getZ(i)).toBeLessThan(0.51);
+    const strength = Array.from(beam.geometry.getAttribute("strength").array);
+    expect(Math.max(...strength)).toBeGreaterThan(0.7);
+    expect(strength[1]).toBe(0);
   });
   it("places a grip on a reachable point and keeps the hand contact and lift continuous", () => {
     const root = new T.Group(),

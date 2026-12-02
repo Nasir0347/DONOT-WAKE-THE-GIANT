@@ -192,11 +192,15 @@ export function installVisualReview(hooks: Hooks) {
           Object.assign(sim.player, sim.level.hides[0]);
           break;
         }
-        case "torch": {
+        case "torch":
+        case "torch-lane": {
           hooks.load(campaign[0]);
           const sim = hooks.current();
           const g = sim.guardians[0];
-          g.echo = { x: 2, z: -1 };
+          if (view === "torch-lane") {
+            g.pos = { x: -3.6, z: -0.75 };
+            g.echo = { x: -3.95, z: 3.5 };
+          } else g.echo = { x: 2, z: -1 };
           g.facing = Math.atan2(g.echo.x - g.pos.x, g.echo.z - g.pos.z);
           sim.transition(g, "Searching");
           break;

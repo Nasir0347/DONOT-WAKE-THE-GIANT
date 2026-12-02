@@ -28,6 +28,10 @@ export function elbowSpan(distance: number, upper: number, lower: number) {
 
 const rays = 10;
 const verticesPerSector = 18;
+const beamWeights = Array.from(
+  { length: rays + 1 },
+  (_, i) => Math.sin((i * Math.PI) / rays) ** 0.72,
+);
 export function makeBeam() {
   const geo = new T.BufferGeometry();
   geo.setAttribute(
@@ -49,7 +53,7 @@ export function makeBeam() {
     vertexShader:
       "attribute float strength; varying float vStrength; void main(){vStrength=strength;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}",
     fragmentShader:
-      "uniform float power; varying float vStrength; void main(){gl_FragColor=vec4(1.0,0.71,0.30,power*vStrength);}",
+      "uniform float power; varying float vStrength; void main(){gl_FragColor=vec4(1.0,0.64,0.24,power*vStrength);}",
     transparent: true,
     side: T.DoubleSide,
     depthWrite: false,
@@ -165,35 +169,39 @@ export class GuardianEffects {
         az = origin.z + Math.cos(start) * distance;
       const bx = origin.x + Math.sin(end) * distance,
         bz = origin.z + Math.cos(end) * distance;
-      const weight = 0.3 + 0.7 * Math.sin(((i - 0.5) * Math.PI) / rays);
+      const nearWeight = beamWeights[i - 1];
+      const farWeight = beamWeights[i];
       const contact =
         stop < limit && Math.max(left, right, mid) - stop < 0.28 ? 0.75 : 0.073;
       const mx = (origin.x + ax) * 0.5;
       const mz = (origin.z + az) * 0.5;
       const nx = (origin.x + bx) * 0.5;
       const nz = (origin.z + bz) * 0.5;
-      const center = 0.34 * weight;
-      const edge = (contact > 0.1 ? 0.31 : 0) * weight;
-      write(origin.x, 0.089, origin.z, 0.16 * weight);
-      write(mx, 0.089, mz, center);
-      write(nx, 0.089, nz, center);
-      write(mx, 0.089, mz, center);
-      write(ax, 0.089, az, edge);
-      write(bx, 0.089, bz, edge);
-      write(mx, 0.089, mz, center);
-      write(bx, 0.089, bz, edge);
-      write(nx, 0.089, nz, center);
-      write(ax, 0.089, az, edge);
+      const centerA = 0.74 * nearWeight;
+      const centerB = 0.74 * farWeight;
+      const contactPower = contact > 0.1 ? 0.58 : 0;
+      const edgeA = contactPower * nearWeight;
+      const edgeB = contactPower * farWeight;
+      write(origin.x, 0.089, origin.z, (0.32 * (nearWeight + farWeight)) / 2);
+      write(mx, 0.089, mz, centerA);
+      write(nx, 0.089, nz, centerB);
+      write(mx, 0.089, mz, centerA);
+      write(ax, 0.089, az, edgeA);
+      write(bx, 0.089, bz, edgeB);
+      write(mx, 0.089, mz, centerA);
+      write(bx, 0.089, bz, edgeB);
+      write(nx, 0.089, nz, centerB);
+      write(ax, 0.089, az, edgeA);
       write(ax, contact, az, 0);
       write(bx, contact, bz, 0);
-      write(ax, 0.089, az, edge);
+      write(ax, 0.089, az, edgeA);
       write(bx, contact, bz, 0);
-      write(bx, 0.089, bz, edge);
+      write(bx, 0.089, bz, edgeB);
       write(
         origin.x,
         volume ? origin.y : 0.074,
         origin.z,
-        volume ? 0.035 * weight : 0,
+        volume ? (0.05 * (nearWeight + farWeight)) / 2 : 0,
       );
       write(ax, 0.078, az, 0);
       write(bx, 0.078, bz, 0);

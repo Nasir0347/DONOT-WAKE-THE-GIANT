@@ -552,11 +552,14 @@ export const portalPost = { x: 0.55, z: -0.43, halfX: 0.13, halfZ: 0.22 };
 export const portalSeal = { halfX: 0.43, halfZ: 0.09 };
 
 export function hazardState(t: Tile, time: number) {
-  const phase = (time + t.phase) % 4;
+  const phase = hazardCycle(t, time);
   if (phase >= 2.5) return "active";
   if (phase >= 1.8) return "warning";
   if (phase < 0.36 && time + t.phase >= 4) return "recovery";
   return "idle";
+}
+export function hazardCycle(t: Tile, time: number) {
+  return (time + t.phase) % 4;
 }
 export function active(t: Tile, time: number) {
   return hazardState(t, time) === "active";
@@ -573,14 +576,14 @@ export const surfaceHelp: Record<Hazard, string> = {
   crack: "Wait for the cracked slab to go dark.",
   lava: "Cross while the lava is dim. The warning pulse comes before the flare.",
   bridge: "Cross the bridge before it sinks.",
-  gear: "Let the gear stop before crossing.",
-  barrier: "Wait for the barrier to lower.",
+  gear: "Cross when the gear is recessed. Wait if it rises and turns.",
+  barrier: "Cross when the gate is flush with the floor.",
   shadow: "The shadowed floor shortens the guardian’s sight range.",
   lantern: "The lantern makes it easier for the guardian to see Glim.",
   vanish: "Wait for the platform to return before crossing.",
   wind: "Wind shifts Glim sideways. Steer against the drift.",
   moss: "Moss changes how quickly Glim can stop or turn.",
-  boulder: "Stay off the marked tile while the boulder rolls.",
+  boulder: "Wait off the stone trough until the boulder settles.",
   vines: "Follow the visible path between the vines.",
 };
 export function reachable(

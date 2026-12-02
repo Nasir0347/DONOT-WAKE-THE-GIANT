@@ -142,14 +142,25 @@ export class Audio {
         this.grit(0.065, 3300);
         break;
       case "push":
-        this.grit(0.24, 320);
-        this.tone(113, 0.16, 0.075, "triangle", 0, this.effects, 71);
+        this.grit(0.19 * falloff, 525);
+        this.tone(113, 0.16, 0.075 * falloff, "triangle", 0, this.effects, 71);
         break;
-      case "trap-cue":
+      case "trap-cue": {
         this.duck(0.64);
-        this.tone(358, 0.11, 0.05, "triangle", 0, this.effects, 275);
-        this.tone(488, 0.08, 0.035, "sine", 0.095);
+        const metal = e.hazard === "gear" || e.hazard === "barrier";
+        const fundamental = metal ? 526 : e.hazard === "vanish" ? 410 : 286;
+        this.tone(
+          fundamental,
+          0.11,
+          0.05 * falloff,
+          "triangle",
+          0,
+          this.effects,
+          fundamental * 0.8,
+        );
+        this.tone(fundamental * 1.35, 0.08, 0.035 * falloff, "sine", 0.095);
         break;
+      }
       case "jump":
         this.tone(205, 0.11, 0.085, "sine", 0, this.effects, 331);
         break;
@@ -157,10 +168,28 @@ export class Audio {
         this.grit(0.19, 520);
         this.tone(96, 0.11, 0.075, "triangle", 0, this.effects, 58);
         break;
-      case "trap-active":
-        this.grit(0.18 * falloff, 580);
-        this.tone(138, 0.14, 0.082 * falloff, "triangle", 0, this.effects, 65);
+      case "trap-active": {
+        const metal = e.hazard === "gear" || e.hazard === "barrier";
+        const heavy = e.hazard === "boulder" || e.hazard === "bridge";
+        const pitch = metal
+          ? 270
+          : heavy
+            ? 84
+            : e.hazard === "vanish"
+              ? 410
+              : 135;
+        this.grit(0.14 * falloff, metal ? 1800 : heavy ? 370 : 730);
+        this.tone(
+          pitch,
+          heavy ? 0.24 : 0.16,
+          0.078 * falloff,
+          "triangle",
+          0,
+          this.effects,
+          pitch * 0.54,
+        );
         break;
+      }
       case "torch":
         this.grit(0.086 * falloff, 1400);
         this.tone(297, 0.2, 0.052 * falloff, "sine", 0, this.effects, 405);

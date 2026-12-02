@@ -2,10 +2,8 @@ import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
-  active,
   crateHalfSize,
   hazardHalfSize,
-  hazardState,
   hidePost,
   isDanger,
   key,
@@ -19,6 +17,7 @@ import {
   type Point,
 } from "./levels";
 import { sandstone } from "./sandstone";
+import { trapMotion } from "./trap-motion";
 import {
   escapeDuration,
   visionHalfAngle,
@@ -54,11 +53,11 @@ const place = <M extends T.Object3D>(
 const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
 const chamberLighting = [
   [0xffdfaf, 0xd8edff, 0x8e694e, 2.2, 0.024],
-  [0xe8d5ff, 0xd8dcff, 0x786298, 2.65, 0.021],
+  [0xe8d5ff, 0xd8dcff, 0x827696, 2.76, 0.021],
   [0xdff4ff, 0xd3ecff, 0x799db7, 2.52, 0.023],
   [0xffbc86, 0xffdbb9, 0x9c6350, 2.36, 0.025],
   [0xffd999, 0xf0e1ca, 0x9a7958, 2.4, 0.023],
-  [0xdfd5ff, 0xc9d8ff, 0x77739c, 2.85, 0.019],
+  [0xdfd5ff, 0xd0ddf6, 0x83809c, 3.04, 0.018],
   [0xe3f2ff, 0xe8f5ff, 0x91aaba, 2.44, 0.025],
   [0xf0dfaa, 0xc7efdf, 0x74917a, 2.52, 0.022],
   [0xffd8f1, 0xe0d7ff, 0x8c6c9d, 2.63, 0.022],
@@ -196,7 +195,7 @@ export class GameScene {
   giants: Giant[] = [];
   boxes: T.Mesh[] = [];
   tileMeshes = new Map<string, T.Mesh>();
-  trapProps = new Map<string, T.Mesh>();
+  trapProps = new Map<string, { body: T.Object3D; signal: T.Object3D }>();
   rings: T.Mesh[] = [];
   bursts: T.Mesh[] = [];
   sparks!: T.Points;
@@ -298,6 +297,9 @@ export class GameScene {
       case "obstacle":
         g = new RoundedBoxGeometry(1, 1, 1, 1, 0.035);
         break;
+      case "plate":
+        g = new T.BoxGeometry(1, 1, 1);
+        break;
       case "carved": {
         const stone = new RoundedBoxGeometry(1, 1, 1, 2, 0.15);
         const vertex = stone.getAttribute("position");
@@ -384,6 +386,26 @@ export class GameScene {
       case "cylinder":
         g = new T.CylinderGeometry(0.5, 0.56, 1, 10);
         break;
+      case "gearWheel": {
+        const shape = new T.Shape();
+        for (let i = 0; i < 48; i++) {
+          const angle = (i * Math.PI) / 24;
+          const radius = i % 4 === 0 || i % 4 === 3 ? 0.39 : 0.48;
+          const x = Math.cos(angle) * radius;
+          const y = Math.sin(angle) * radius;
+          if (i === 0) shape.moveTo(x, y);
+          else shape.lineTo(x, y);
+        }
+        shape.closePath();
+        g = new T.ExtrudeGeometry(shape, {
+          depth: 1,
+          bevelEnabled: false,
+          curveSegments: 1,
+        });
+        g.translate(0, 0, -0.5);
+        g.rotateX(-Math.PI / 2);
+        break;
+      }
       case "ring":
         g = new T.TorusGeometry(0.5, 0.023, 8, 42);
         break;
@@ -958,9 +980,9 @@ export class GameScene {
       grips: T.Object3D[] = [];
     const torch = new T.Group();
     const lampCase = this.mat(0x52331c, { metalness: 0.7, roughness: 0.44 });
-    const lampGlass = this.mat(0xffbd48, {
-      emissive: 0xff972d,
-      emissiveIntensity: 2.4,
+    const lampGlass = this.mat(0xffcf68, {
+      emissive: 0xffad43,
+      emissiveIntensity: 2.9,
     });
     const beam = makeBeam();
     this.merged.push(beam.geometry);
@@ -1007,8 +1029,8 @@ export class GameScene {
       if (side > 0) {
         palm.add(place(torch, 0.26, 0.16, 0.43));
         r("carved", lampCase, 0, -0.05, -0.13, 0.29, 0.28, 0.48, torch);
-        r("carved", bronze, 0, 0.01, 0.045, 0.34, 0.29, 0.16, torch);
-        r("orb", lampGlass, 0, 0.01, 0.14, 0.22, 0.17, 0.1, torch);
+        r("carved", bronze, 0, 0.008, 0.074, 0.39, 0.34, 0.17, torch);
+        r("orb", lampGlass, 0, 0.01, 0.165, 0.31, 0.23, 0.115, torch);
       }
       torch.visible = false;
       r("carved", slate, 0, 0.03, 0.015, 0.9, 0.47, 0.73, palm);
@@ -1170,15 +1192,34 @@ export class GameScene {
     const ctx = canvas.getContext("2d")!;
     ctx.fillStyle = "#553728";
     ctx.fillRect(0, 0, 128, 128);
+    const grain = random(601);
     for (let row = 0; row < 4; row++) {
       ctx.fillStyle = row % 2 ? "#906448" : "#a37352";
       ctx.fillRect(9, 11 + row * 27, 110, 25);
+      for (let i = 0; i < 8; i++) {
+        const x = 11 + 66 * grain();
+        const y = 13 + row * 27 + 20 * grain();
+        ctx.fillStyle = i % 2 ? "#56352042" : "#db9d644d";
+        ctx.fillRect(x, y, 8 + 23 * grain(), 1);
+      }
     }
     ctx.fillStyle = "#c49a6d";
     ctx.fillRect(9, 9, 110, 8);
     ctx.fillRect(9, 111, 110, 8);
     ctx.fillRect(9, 9, 8, 110);
     ctx.fillRect(111, 9, 8, 110);
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = "#bd9065";
+    ctx.beginPath();
+    ctx.moveTo(15, 108);
+    ctx.lineTo(110, 16);
+    ctx.stroke();
+    for (const x of [13, 115]) {
+      for (const y of [13, 115]) {
+        ctx.fillStyle = "#58483a";
+        ctx.fillRect(x - 2, y - 2, 4, 4);
+      }
+    }
     ctx.fillStyle = "#654733";
     ctx.fillRect(31, 48, 66, 32);
     ctx.fillStyle = "#e0bc85";
@@ -1197,6 +1238,116 @@ export class GameScene {
       this.renderer.capabilities.getMaxAnisotropy(),
     );
     return this.woodGrain;
+  }
+  private buildTrap(
+    tile: Point & { kind: Hazard },
+    iron: T.MeshStandardMaterial,
+    brass: T.MeshStandardMaterial,
+    stone: T.MeshStandardMaterial,
+  ) {
+    const { x, z, kind } = tile;
+    const root = place(new T.Group(), x, 0, z);
+    this.world.add(root);
+    const body = new T.Group();
+    root.add(body);
+    const part = (
+      name: string,
+      material: T.MeshStandardMaterial,
+      at: [number, number, number],
+      size: [number, number, number],
+      parent: T.Object3D = root,
+    ) => this.mesh(name, material, ...at, ...size, parent);
+    const signal = part("plate", brass, [0, 0.095, 0.44], [0.27, 0.026, 0.05]);
+    if (kind === "gear") {
+      part("cylinder", iron, [0, 0.062, 0], [0.87, 0.09, 0.87]);
+      part("gearWheel", brass, [0, 0, 0], [0.88, 0.085, 0.88], body);
+      part("cylinder", iron, [0, 0.05, 0], [0.22, 0.12, 0.22], body);
+    } else if (kind === "barrier") {
+      for (const x of [-0.36, 0.36])
+        part("plate", iron, [x, 0.071, 0], [0.09, 0.12, 0.49]);
+      part("plate", iron, [0, -0.28, 0], [0.85, 0.59, 0.15], body);
+      part("plate", brass, [0, 0.01, 0], [0.86, 0.085, 0.2], body);
+      for (const x of [-0.264, 0, 0.264])
+        part("plate", brass, [x, -0.25, 0.078], [0.038, 0.47, 0.028], body);
+    } else if (kind === "boulder") {
+      for (const z of [-0.36, 0.36])
+        part("plate", iron, [0, 0.092, z], [0.88, 0.083, 0.075]);
+      part("rock", stone, [0, 0, 0], [0.55, 0.56, 0.53], body);
+    } else if (kind === "bridge" || kind === "vanish") {
+      const slats = kind === "bridge";
+      // The recessed socket remains visible when the deck is withdrawn.
+      part("plate", iron, [0, 0.059, 0], [0.85, 0.03, 0.84]);
+      for (const z of [-0.28, 0, 0.28])
+        part(
+          "obstacle",
+          slats ? brass : stone,
+          [0, 0, z],
+          [0.84, 0.09, slats ? 0.238 : 0.251],
+          body,
+        );
+    } else {
+      const lava = kind === "lava";
+      for (const x of [-0.26, 0, 0.26]) {
+        const vent = part(
+          lava ? "plate" : "obstacle",
+          lava ? iron : stone,
+          [x, 0.055, 0],
+          [lava ? 0.115 : 0.245, 0.04, 0.7],
+          body,
+        );
+        vent.rotation.y = lava ? 0 : x * 0.5;
+      }
+    }
+    this.trapProps.set(key(tile), { body, signal });
+  }
+  private surfaceTexture(kind: Hazard) {
+    return this.texture((ctx) => {
+      ctx.fillStyle = "#e5e1dd";
+      ctx.fillRect(0, 0, 64, 64);
+      ctx.lineJoin = "round";
+      ctx.lineWidth = 2;
+      if (kind === "glass" || kind === "ice") {
+        ctx.strokeStyle = kind === "glass" ? "#557889" : "#9ebdc7";
+        ctx.strokeRect(3, 3, 58, 58);
+        for (const offset of [2, 25, 48]) {
+          ctx.beginPath();
+          ctx.moveTo(offset, 5);
+          ctx.lineTo(offset + 9, 22);
+          ctx.lineTo(offset + 5, 31);
+          ctx.lineTo(offset + 20, 60);
+          ctx.stroke();
+        }
+      } else if (kind === "snow" || kind === "moss" || kind === "vines") {
+        const rng = random(16);
+        for (let i = 0; i < 34; i++) {
+          const radius = (kind === "snow" ? 2 : 5) * rng() + 1;
+          ctx.fillStyle = i % 2 ? "#9aaca866" : "#ffffff99";
+          ctx.beginPath();
+          ctx.ellipse(
+            rng() * 64,
+            rng() * 64,
+            radius,
+            radius * 0.56,
+            0.5,
+            0,
+            Math.PI * 2,
+          );
+          ctx.fill();
+        }
+      } else {
+        ctx.strokeStyle = "#81898e";
+        for (let i = 0; i < 3; i++) {
+          ctx.beginPath();
+          if (kind === "resonance" || kind === "lantern") {
+            ctx.arc(32, 32, 13 + i * 7, 0, Math.PI * 2);
+          } else {
+            ctx.moveTo(4, 13 + i * 19);
+            ctx.bezierCurveTo(23, 7 + i * 19, 38, 21 + i * 19, 60, 13 + i * 19);
+          }
+          ctx.stroke();
+        }
+      }
+    }, 64);
   }
   private markSurfaces(level: Level) {
     const glyphs = Object.entries(hazardGlyphs);
@@ -1305,7 +1456,6 @@ export class GameScene {
     const coping = this.mat(stoneFace.lerp(new T.Color(0xb6afa0), 0.39), {
       roughness: 0.83,
     });
-    const fixture = this.mat(0x625a5b, { roughness: 0.59, metalness: 0.24 });
     const lockStone = this.mat(0x684c3b, {
       map: stoneMap,
       roughness: 0.79,
@@ -1621,7 +1771,17 @@ export class GameScene {
         0.26,
         2 * wallHalfSize,
       );
-      this.mesh("obstacle", blocker, p.x, 0.41, p.z, 0.965, 0.49, 0.97);
+      for (const side of [-1, 1])
+        this.mesh(
+          "obstacle",
+          blocker,
+          p.x + 0.243 * side,
+          0.405,
+          p.z,
+          0.472,
+          0.47,
+          0.97,
+        );
       this.mesh("obstacle", coping, p.x, 0.67, p.z, 0.94, 0.085, 0.93);
       if (rng() > 0.43)
         this.mesh(
@@ -1762,13 +1922,20 @@ export class GameScene {
       boulder: 0xaa8b66,
       vines: 0x48a466,
     };
+    const iron = this.mat(0x434650, { roughness: 0.73, metalness: 0.35 });
+    const brass = this.mat(0xb68955, { roughness: 0.62, metalness: 0.34 });
+    const surfaceMaps = new Map<Hazard, T.Texture>();
     for (const p of level.tiles) {
       const color = hazardColors[p.kind];
+      const danger = isDanger(p.kind);
+      if (!danger && !surfaceMaps.has(p.kind))
+        surfaceMaps.set(p.kind, this.surfaceTexture(p.kind));
       const material = this.mat(
         new T.Color(color).lerp(new T.Color(0x8b8490), 0.18),
         {
+          map: surfaceMaps.get(p.kind) ?? null,
           metalness: 0.06,
-          roughness: 0.69,
+          roughness: p.kind === "glass" || p.kind === "ice" ? 0.34 : 0.79,
           emissive: color,
           emissiveIntensity: 0.18,
         },
@@ -1784,37 +1951,7 @@ export class GameScene {
         2 * hazardHalfSize,
       );
       this.tileMeshes.set(key(p), m);
-      if (p.kind === "boulder" || p.kind === "barrier") {
-        const stone = p.kind === "boulder";
-        const prop = this.mesh(
-          stone ? "rock" : "obstacle",
-          stone ? blocker : lockStone,
-          p.x,
-          0.35,
-          p.z,
-          stone ? 0.62 : 0.86,
-          stone ? 0.62 : 0.75,
-          stone ? 0.62 : 0.14,
-        );
-        prop.visible = false;
-        prop.castShadow = false;
-        this.trapProps.set(key(p), prop);
-      }
-      if (p.kind === "gear") {
-        const blade = this.mesh(
-          "obstacle",
-          fixture,
-          p.x,
-          0.15,
-          p.z,
-          0.76,
-          0.12,
-          0.15,
-        );
-        blade.visible = false;
-        blade.castShadow = false;
-        this.trapProps.set(key(p), blade);
-      }
+      if (danger) this.buildTrap(p, iron, brass, blocker);
       if (p.kind === "resonance" || p.kind === "lantern") {
         this.mesh(
           p.kind === "resonance" ? "gem" : "rock",
@@ -2345,14 +2482,14 @@ export class GameScene {
     for (const [id, m] of this.tileMeshes) {
       const tile = sim.tiles.get(id)!;
       const mat = m.material as T.MeshStandardMaterial;
-      const phase = isDanger(tile.kind) ? hazardState(tile, sim.time) : "idle";
+      const prop = this.trapProps.get(id);
+      const motion = prop ? trapMotion(tile, sim.time) : undefined;
+      const phase = motion?.phase ?? "idle";
       mat.emissiveIntensity =
         phase === "active"
-          ? 1.18
+          ? 0.84
           : phase === "warning"
-            ? this.reduced
-              ? 0.66
-              : 0.56 + Math.sin(sim.time * 21) * 0.19
+            ? 0.43 + (motion?.warning ?? 0) * 0.3
             : phase === "recovery"
               ? 0.31
               : sim.broken.has(id)
@@ -2360,21 +2497,30 @@ export class GameScene {
                 : 0.23;
       if (phase === "warning") mat.emissive.setHex(0xffba63);
       else mat.emissive.copy(mat.color);
-      const prop = this.trapProps.get(id);
-      if (prop) {
-        const danger = active(tile, sim.time);
-        prop.visible = danger;
-        if (danger && tile.kind === "gear")
-          prop.rotation.y = this.reduced ? 0.52 : sim.time * 8;
-        if (danger && tile.kind === "boulder") {
-          const roll = (((sim.time + tile.phase) % 4) - 2.5) / 1.5;
-          prop.position.x = tile.x + (this.reduced ? 0 : (roll - 0.5) * 0.62);
-          prop.rotation.z = this.reduced ? 0 : -roll * 3.1;
-        }
+      if (!prop || !motion) continue;
+      const { body, signal } = prop;
+      const { active, warning, recovery } = motion;
+      signal.position.y = 0.095 + (active ? 0.028 : warning * 0.018);
+      if (tile.kind === "gear") {
+        body.position.y = active ? 0.155 : 0.074 + warning * 0.075;
+        body.rotation.y = this.reduced ? 0 : motion.gearAngle;
+      } else if (tile.kind === "barrier") {
+        body.position.y = active ? 0.73 : 0.075 + warning * 0.48;
+      } else if (tile.kind === "boulder") {
+        const travel = this.reduced ? 0 : motion.roll * 0.28;
+        body.position.set(
+          -0.14 + travel,
+          active ? 0.35 : -0.23 + warning * 0.3,
+          0,
+        );
+        body.rotation.z = -travel / 0.29;
+      } else if (tile.kind === "bridge" || tile.kind === "vanish") {
+        body.position.y = active
+          ? -0.03
+          : 0.097 - warning * 0.018 - recovery * 0.02;
+      } else {
+        body.position.y = active ? 0.12 : warning * 0.045 + recovery * 0.018;
       }
-
-      if (tile.kind === "vanish" || tile.kind === "bridge")
-        m.position.y = active(tile, sim.time) ? -0.065 : 0.012;
     }
     this.seal.visible = !sim.portal;
     this.gateMaterial.opacity = sim.portal ? 0.72 : 0.12;

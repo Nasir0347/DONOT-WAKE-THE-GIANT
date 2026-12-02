@@ -4,6 +4,7 @@ import {
   isDanger,
   key,
   quietRouteBlock,
+  type Hazard,
   type Level,
   type Point,
 } from "./levels";
@@ -56,6 +57,36 @@ function guideThroughChamber(sim: Simulation) {
 
 export function installVisualReview(hooks: Hooks) {
   Object.assign(window, {
+    giantEnvironmentReview(
+      kind: Hazard,
+      phase: number,
+      load = true,
+      closeup = true,
+    ) {
+      if (load) {
+        const level = campaign.find((mission) =>
+          mission.tiles.some((tile) => tile.kind === kind),
+        );
+        if (!level) throw Error("Unknown environment tile " + kind);
+        hooks.load(level);
+      }
+      const sim = hooks.current();
+      const tile = sim.level.tiles.find((candidate) => candidate.kind === kind);
+      if (!tile) throw Error("The review tile is absent from this chamber.");
+      sim.time = 8 + phase - tile.phase;
+      const { scene } = hooks;
+      if (!closeup) return { mission: sim.level.n, x: tile.x, z: tile.z };
+      scene.paint(sim, 1 / 60, true);
+      scene.camera.position.set(tile.x + 1.8, 3.05, tile.z + 3.3);
+      scene.camera.lookAt(tile.x, 0.18, tile.z);
+      scene.renderer.render(scene.scene, scene.camera);
+      return {
+        mission: sim.level.n,
+        x: tile.x,
+        z: tile.z,
+        png: scene.renderer.domElement.toDataURL(),
+      };
+    },
     giantReviewRoute(target?: Point) {
       const sim = hooks.current();
       const level = sim.level;

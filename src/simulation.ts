@@ -148,6 +148,7 @@ export type Event = {
   p: Point;
   power?: number;
   text?: string;
+  hazard?: Tile["kind"];
 };
 export type Guardian = {
   pos: Point;
@@ -750,7 +751,11 @@ export class Simulation {
         Number(phase === "active");
       if (this.trapCues.get(tile) !== cycle) {
         this.trapCues.set(tile, cycle);
-        this.emit(phase === "warning" ? "trap-cue" : "trap-active", tile);
+        this.events.push({
+          type: phase === "warning" ? "trap-cue" : "trap-active",
+          p: { x: tile.x, z: tile.z },
+          hazard: tile.kind,
+        });
         break;
       }
     }

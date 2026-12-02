@@ -17,6 +17,7 @@ import {
 } from "../src/levels";
 import { escapeDuration, idle, Simulation } from "../src/simulation";
 import { SaveStore, unlocked } from "../src/save";
+import { trapMotion } from "../src/trap-motion";
 function walk(sim: Simulation, p: Point) {
   for (let i = 0; i < 130 && !sim.outcome; i++) {
     const x = p.x - sim.player.x,
@@ -303,15 +304,42 @@ it("tests warning and exact active contact across all timed hazard types in the 
     sim.update(1 / 60, idle);
     sim.update(1 / 60, idle);
     expect(hazardState(t, sim.time)).toBe("warning");
-    expect(
-      sim.events.filter((event) => event.type === "trap-cue"),
-    ).toHaveLength(1);
+    expect(sim.events.filter((event) => event.type === "trap-cue")).toEqual([
+      { type: "trap-cue", hazard: t.kind, p: { x: 0, z: 0 } },
+    ]);
     expect(sim.outcome).toBeNull();
     sim.time = 2.5;
     Object.assign(sim.player, { x: 0.46, z: 0.46 });
     sim.update(1 / 60, idle);
     expect(sim.failureCause).toBe(t.kind);
     expect(hazardState(t, 4.1)).toBe("recovery");
+  }
+});
+
+it("keeps the parked mechanisms and visible danger synchronized with each trap cycle", () => {
+  for (const tile of campaign.flatMap((level) =>
+    level.tiles.filter((t) => isDanger(t.kind)),
+  )) {
+    const pose = (cycle: number) => trapMotion(tile, 8 + cycle - tile.phase);
+    expect(pose(1.7)).toMatchObject({
+      phase: "idle",
+      active: false,
+      gearAngle: 0,
+      roll: 0,
+    });
+    expect(pose(1.95).warning).toBeLessThan(pose(2.45).warning);
+    expect(pose(2.4999).active).toBe(false);
+    expect(pose(2.5001).active).toBe(true);
+    expect(pose(3.25).roll).toBeCloseTo(1);
+    expect(pose(3.9999).roll).toBeCloseTo(0);
+    expect(pose(3.9999).gearAngle).toBeCloseTo(2 * Math.PI);
+    expect(pose(4.0001)).toMatchObject({
+      phase: "recovery",
+      active: false,
+      gearAngle: 0,
+      roll: 0,
+    });
+    expect(pose(4.03).recovery).toBeGreaterThan(pose(4.35).recovery);
   }
 });
 

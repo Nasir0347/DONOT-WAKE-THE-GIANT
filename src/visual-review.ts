@@ -2,16 +2,20 @@ import {
   campaign,
   createLevel,
   isDanger,
+  key,
   quietRouteBlock,
   type Level,
+  type Point,
 } from "./levels";
 import { idle, Simulation } from "./simulation";
 import type { Screen } from "./ui";
+import type { GameScene } from "./scene";
 
 type Hooks = {
   load: (level: Level) => void;
   current: () => Simulation;
   show: (screen: Screen) => void;
+  scene: GameScene;
 };
 
 function guideThroughChamber(sim: Simulation) {
@@ -52,6 +56,69 @@ function guideThroughChamber(sim: Simulation) {
 
 export function installVisualReview(hooks: Hooks) {
   Object.assign(window, {
+    giantReviewRoute(target?: Point) {
+      const sim = hooks.current();
+      const level = sim.level;
+      if (!target)
+        return [
+          ...level.treasures.filter((p) => sim.remaining.has(key(p))),
+          level.exit,
+          { x: level.exit.x, z: level.exit.z - 1 },
+        ];
+      const router = new Simulation({
+        ...level,
+        walls: [
+          ...level.walls,
+          ...level.tiles.filter((tile) => quietRouteBlock(tile.kind)),
+        ],
+      });
+      return router.route(sim.player, target, (p, from) =>
+        sim.canWalkSegment(p, from),
+      );
+    },
+    giantCoverFrame(concept: "a" | "b" | "c") {
+      hooks.load(campaign[0]);
+      const { scene } = hooks;
+      const sim = hooks.current();
+      const giant = sim.guardians[0];
+      let camera: [number, number, number];
+      let focus: [number, number, number];
+      if (concept === "a") {
+        giant.pos = { x: -1.05, z: -0.65 };
+        sim.player = { x: 0.34, z: 2.28 };
+        camera = [1.8, 3.1, 6.8];
+        focus = [-0.32, 1.28, 0.4];
+      } else if (concept === "b") {
+        sim.player = { x: giant.pos.x + 0.25, z: giant.pos.z + 0.37 };
+        sim.transition(giant, "Chasing");
+        if (!sim.tryCatch(giant)) throw Error("Cover catch could not start");
+        for (let frame = 0; frame < 43; frame++) {
+          sim.update(1 / 60, idle);
+          scene.paint(sim, 1 / 60, true);
+        }
+        camera = [1.95, 3.6, 2.3];
+        focus = [-0.42, 1.44, -3.65];
+      } else {
+        giant.pos = { x: 1.65, z: -3.45 };
+        giant.echo = { x: 3.8, z: -2.05 };
+        giant.facing = Math.atan2(
+          giant.echo.x - giant.pos.x,
+          giant.echo.z - giant.pos.z,
+        );
+        sim.transition(giant, "Searching");
+        sim.player = { x: 4.08, z: -2.27 };
+        sim.portal = true;
+        sim.remaining.clear();
+        sim.collected = sim.level.treasures.length;
+        camera = [6.6, 3.55, 3.5];
+        focus = [2.92, 1.32, -2.9];
+      }
+      scene.paint(sim, 0.05, true);
+      scene.camera.position.set(...camera);
+      scene.camera.lookAt(...focus);
+      scene.renderer.render(scene.scene, scene.camera);
+      return scene.renderer.domElement.toDataURL("image/png");
+    },
     giantVisualReview(view: string) {
       if (/^mission-[1-9]\d{0,2}$/.test(view)) {
         const level = campaign[Number(view.slice(8)) - 1];
@@ -73,6 +140,21 @@ export function installVisualReview(hooks: Hooks) {
         case "tutorial":
           hooks.load(campaign[0]);
           break;
+        case "bonus": {
+          hooks.load(campaign[0]);
+          const sim = hooks.current();
+          sim.player = { ...sim.level.fork.bonus[0] };
+          sim.update(1 / 60, idle);
+          break;
+        }
+        case "ice": {
+          hooks.load(campaign[20]);
+          const sim = hooks.current();
+          const ice = sim.level.tiles.find((tile) => tile.kind === "ice");
+          if (!ice) throw Error("No ice tile in Frozen Sanctuary");
+          sim.player = { x: ice.x, z: ice.z + 0.35 };
+          break;
+        }
         case "hide": {
           hooks.load(campaign[3]);
           const sim = hooks.current();

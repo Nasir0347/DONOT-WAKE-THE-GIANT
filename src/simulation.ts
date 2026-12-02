@@ -35,6 +35,7 @@ function playerHitsBox(
 }
 export const catchDuration = 0.85;
 export const escapeDuration = 0.28;
+export const goldCrystalShards = 6;
 export const torchHalfAngle = 0.3;
 function rayBox(
   x: number,
@@ -923,7 +924,12 @@ export class Simulation {
         this.bonusRemaining.delete(key(p))
       ) {
         this.bonusCollected++;
-        this.emit("bonus", p, undefined, "Bonus crystal!");
+        this.emit(
+          "bonus",
+          p,
+          undefined,
+          `Bonus crystal · +${goldCrystalShards} shards if you escape`,
+        );
       }
     }
     for (const p of this.level.treasures)
@@ -982,7 +988,7 @@ export function score(sim: Simulation) {
       : 0;
   const coins = stars
     ? sim.collected * 5 +
-      sim.bonusCollected * 6 +
+      sim.bonusCollected * goldCrystalShards +
       stars * 4 +
       sim.awards.size * 2
     : 0;

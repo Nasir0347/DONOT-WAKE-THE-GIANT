@@ -269,11 +269,15 @@ test("first-run guide, menu sizing, and Settings navigation remain usable", asyn
   await expect(
     page.getByRole("complementary", { name: "Quick controls" }),
   ).toBeVisible();
+  await expect(page.locator(".opening-controls kbd")).toHaveCount(3);
   await page.keyboard.press("h");
   await expect(
     page.getByRole("heading", { name: "How to play" }),
   ).toBeVisible();
   await expect(page.locator(".movement-diagrams kbd")).toHaveCount(8);
+  await expect(
+    page.getByText(/optional golden crystals worth 6 shards each/),
+  ).toBeVisible();
   const before = await metrics(page);
   await page.keyboard.down("ArrowUp");
   await page.waitForTimeout(400);

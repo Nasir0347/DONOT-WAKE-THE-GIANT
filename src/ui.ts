@@ -12,7 +12,7 @@ import {
   type Mode,
 } from "./levels";
 import { medalDetails, skins, unlocked, type Save } from "./save";
-import type { Simulation } from "./simulation";
+import { goldCrystalShards, type Simulation } from "./simulation";
 const paths: Record<string, string> = {
   crown: '<path d="m3 7 4 4 5-7 5 7 4-4-2 12H5L3 7Z"/><path d="M7 16h10"/>',
   star: '<path d="m12 2 3 6.4 7 .9-5 5 1.2 7-6.2-3.4-6.2 3.4 1.2-7-5-5 7-.9Z"/>',
@@ -162,7 +162,11 @@ const keyboardGuide = (level: Level, diagram = false) =>
   `${diagram ? movementDiagram() : ""}<dl class="keyboard-guide" aria-label="Keyboard shortcuts"><div><dt><kbd>${movementLabels.primary.join("")} / Arrows</kbd></dt><dd>Move</dd></div>${Object.values(
     bindings,
   )
-    .filter((binding) => binding.label)
+    .filter(
+      (binding) =>
+        binding.label &&
+        (diagram || binding === bindings.sneak || binding === bindings.pause),
+    )
     .map(({ keys, label }) => {
       const text =
         keys === bindings.jump.keys && !level.jump
@@ -222,10 +226,12 @@ export class UI {
     }
     let contents = "";
     if (screen === "home") {
+      const nextLevel = campaign[unlocked(save) - 1];
       contents = `<div class="home-top"><div class="hud-pill currency">${icon("gem")}<strong>${save.coins}</strong><span>Shards</span></div><button class="icon-button trophy-button" data-action="achievements" aria-label="Achievements">${icon("trophy")}</button></div>
       <section class="hero" aria-label="Main menu">
-        ${logo(true)}<p class="tagline">One Wrong Move. It’s Awake.</p>
+        ${logo(true)}<p class="tagline">Collect crystals. Stay quiet. Escape.</p>
         ${btn("continue", `${icon("play")} <span>${save.intro ? "Continue" : "Play"}</span>`, "gold play-button")}
+        ${save.intro ? `<p class="continue-destination">Level ${nextLevel.n} · ${nextLevel.name}</p>` : ""}
         <div class="hero-links">${btn("worlds", "Missions")}${btn("modes", '<span>Modes</span><span class="sr-only">Game modes</span>').replace('data-action="modes"', 'aria-label="Game modes" data-action="modes"')}${btn("shop", "Skins").replace('data-action="shop"', 'aria-label="Glim skins" data-action="shop"')}</div>
         <div class="hero-settings">${btn("settings", icon("cog") + " Settings")}${btn("credits", icon("info") + " Credits")}</div>
       </section>`;
@@ -241,7 +247,7 @@ export class UI {
       contents = wrap(
         "How to play",
         l.name,
-        `<p class="lead">Collect the blue crystals and reach the portal quietly.</p><div class="controls-reference">${v.touch ? `<p><strong>Drag the joystick</strong> to move. Hold <strong>Run</strong> to sprint and release it to walk. Tap <strong>Jump</strong>, <strong>Hide</strong>, <strong>Push</strong> or <strong>Echo</strong> when available. Use <strong>Pause</strong> to adjust the joystick or restart.</p>` : keyboardGuide(l, true)}</div><p>Teal markers lead to cover. Gold marks the risky shortcut and its bonus crystals.</p><div class="menu-actions">${btn("close-controls", "Close controls", "primary")}</div>`,
+        `<p class="lead">Collect every blue crystal, then walk through the glowing arch.</p><div class="controls-reference">${v.touch ? `<p><strong>Drag the joystick</strong> to move. Hold <strong>Run</strong> to sprint and release it to walk. Tap <strong>Jump</strong>, <strong>Hide</strong>, <strong>Push</strong> or <strong>Echo</strong> when available. Use <strong>Pause</strong> to adjust the joystick or restart.</p>` : keyboardGuide(l, true)}</div><p>Teal markers lead to cover. The risky shortcut has optional golden crystals worth ${goldCrystalShards} shards each if you escape.</p><div class="menu-actions">${btn("close-controls", "Close controls", "primary")}</div>`,
         "close-controls",
       );
     if (screen === "worlds" || screen === "levels") {
@@ -343,7 +349,7 @@ export class UI {
               ? "Endless results"
               : "Try again, Glim!";
       const row = r
-        ? `<div class="result-stats"><span><b>${r.coins}</b> shards earned</span>${won && sim.bonusCollected ? `<span><b>${sim.bonusCollected}</b> bonus crystals</span>` : ""}<span><b>${r.quiet}%</b> quiet time</span><span><b>${endless ? v.total.points : r.points}</b> points</span></div>`
+        ? `<div class="result-stats"><span><b>${r.coins}</b> shards earned</span>${won && sim.bonusCollected ? `<span><b>+${sim.bonusCollected * goldCrystalShards}</b> shards from ${sim.bonusCollected} gold ${sim.bonusCollected === 1 ? "crystal" : "crystals"}</span>` : ""}<span><b>${r.quiet}%</b> quiet time</span><span><b>${endless ? v.total.points : r.points}</b> points</span></div>`
         : "";
       const next =
         won &&
@@ -356,7 +362,8 @@ export class UI {
           ? "CAMPAIGN COMPLETE"
           : modeInfo[l.mode].title.toUpperCase(),
         `<p class="lead">${screen === "final" ? "Glim escaped all ten worlds and carried the ancient light home." : won ? l.name : sim.reason}</p>
-   ${won && r ? `<div class="result-stars" aria-label="${r.stars} stars">${[0, 1, 2].map((i) => `<i class="${i < r.stars ? "earned" : ""}">${icon("star")}</i>`).join("")}</div><p class="star-rule">Escape · 65% quiet time · Peak under 55% and under 90s</p>` : ""}${row}
+   ${won && r ? `<div class="result-stars" aria-label="${r.stars} stars">${[0, 1, 2].map((i) => `<i class="${i < r.stars ? "earned" : ""}">${icon("star")}</i>`).join("")}</div><p class="star-rule">1 star for escaping · +1 for 65% quiet time · +1 for peak noise below 55% and a time under 90s</p>` : ""}${row}
+   ${next && l.mode === "story" ? `<p class="result-next-destination">Next · Level ${l.n + 1} · ${campaign[l.n].name}</p>` : ""}
    ${endless ? `<p>Run ${Math.floor(v.total.time)}s · ${Math.floor(v.total.distance)}m · Best ${save.endless.points} points</p>` : ""}
    ${sim.awards.size ? `<p class="award-list">${[...sim.awards].join(" · ")}</p>` : ""}
    ${!won && v.retryHint ? `<details class="retry-hint"><summary>${icon("info")} Show a retry hint</summary><p>${v.retryHint}</p></details>` : ""}`,
@@ -421,7 +428,7 @@ export class UI {
     this.set("noise", n + "%");
     this.set("guardian", "Guardian " + g.state.toLowerCase());
     this.set("count", `${s.collected} / ${l.treasures.length}`);
-    this.set("bonus", "· +" + s.bonusCollected + " bonus");
+    this.set("bonus", "· +" + s.bonusCollected + " gold");
     this.root.querySelector<HTMLElement>("[data-value=bonus]")!.hidden =
       !s.bonusCollected;
     this.set("decoys", s.decoys ? `· ${s.decoys} echo` : "");
@@ -452,7 +459,14 @@ export class UI {
       '[data-control="decoy"]',
     );
     if (echo) echo.hidden = s.decoys === 0;
-    const surface = l.tiles.find((tile) => distance(tile, s.player) < 1.06);
+    const nearSurface = (tile: Level["tiles"][number]) =>
+      distance(tile, s.player) < 1.06;
+    const surface =
+      l.tiles.find((tile) => {
+        if (!isDanger(tile.kind) || !nearSurface(tile)) return false;
+        const state = hazardState(tile, s.time);
+        return state === "active" || state === "warning";
+      }) ?? l.tiles.find(nearSurface);
     const phase =
       surface && isDanger(surface.kind) ? hazardState(surface, s.time) : null;
     const remaining = l.treasures.length - s.collected;
@@ -460,33 +474,40 @@ export class UI {
       hint = v.touch
         ? "Release Run to move quietly."
         : "Walk to keep noise low. Hold C to sneak.";
-    if (l.n === 1 && l.mode === "story" && !s.collected) {
+    if (s.hidden) {
+      title = "Hidden from the guardian";
+      hint = "Move to leave the alcove.";
+    } else if (surface && (phase === "warning" || phase === "active")) {
+      title = phase === "active" ? "Trap active" : "Trap about to activate";
+      hint = surfaceHelp[surface.kind];
+    } else if (g.state === "Chasing" || g.state === "Awake") {
+      title = "The giant is awake";
+      hint = hide
+        ? v.touch
+          ? "Tap Hide in the lit alcove."
+          : "Press E to hide in the lit alcove."
+        : "Break its line of sight or hide in an alcove.";
+    } else if (l.n === 1 && l.mode === "story" && !s.collected) {
       title = "Move toward the first crystal";
       hint = v.touch
-        ? "Drag the joystick. Hold Run to sprint."
-        : "Use WASD or arrow keys. Collect crystals to open the portal.";
+        ? "Drag the joystick. Blue crystals open the gate."
+        : "Use WASD or the arrow keys. Blue crystals open the gate.";
     } else if (s.portal) {
       title = "The portal is open";
       hint = "Walk through the glowing arch to escape.";
-    } else if (s.hidden) {
-      title = "Hidden from the guardian";
-      hint = "Move to leave the alcove.";
-    } else if (l.hides.some((p) => distance(p, s.player) < 0.68)) {
+    } else if (hide) {
       title = "A safe alcove";
       hint = v.touch
         ? "Tap Hide in the lit alcove."
         : "Press E to hide or leave.";
-    } else if (s.boxes.some((p) => distance(p, s.player) < 1.32)) {
-      title = "Move the stone crate";
+    } else if (push) {
+      title = "Move the wooden crate";
       hint = v.touch
         ? "Tap Push to move the crate."
-        : "Press E to push. Moving stone makes noise.";
+        : "Press E to push. Moving a crate makes noise.";
     } else if (g.state === "Partially awake") {
       title = "The giant is waking";
       hint = "Walk quietly and use cover before it sees Glim.";
-    } else if (g.state === "Chasing" || g.state === "Awake") {
-      title = "The giant is awake";
-      hint = "Break its line of sight or hide in an alcove.";
     } else if (
       g.state === "Investigating" ||
       g.state === "Suspicious" ||
@@ -495,13 +516,29 @@ export class UI {
       g.cueUntil > s.time
     ) {
       title = "It heard something";
-      hint = "Stay outside the search light and marked sound ring.";
+      hint = "Stay out of sight. Look for a lit hiding alcove.";
     } else if (l.n === 1 && s.collected === 1 && !s.broken.size) {
       title = "Watch your step";
-      hint = "The pale glass ahead makes noise when you cross it.";
+      hint = v.touch
+        ? "Release Run before crossing the glass."
+        : "The glass is noisy. Hold C to sneak across.";
+    } else if (l.mode === "story" && s.time < 5 && l.n >= 2 && l.n <= 4) {
+      [title, hint] = [
+        [
+          "Pick a route",
+          "Teal leads to cover. Gold marks the optional shortcut.",
+        ],
+        [
+          "Glass alerts the giant",
+          v.touch
+            ? "Release Run before crossing glass."
+            : "Hold C to sneak across glass.",
+        ],
+        ["Use the lit alcoves", "Hide there when the giant starts searching."],
+      ][l.n - 2];
     } else if (distance(s.player, l.fork.quiet[0]) < 1.65) {
       title = "Choose your route";
-      hint = "Teal leads to cover. Gold marks the risky bonus shortcut.";
+      hint = "Teal leads to cover. Gold crystals give bonus shards.";
     } else if (
       l.fork.shortcut.slice(1, -1).some((p) => distance(s.player, p) < 0.85)
     ) {
@@ -519,8 +556,6 @@ export class UI {
       title = "Portal sealed";
       hint = "Collect the required crystals to open the stone seal.";
     } else if (surface) {
-      if (phase === "warning") title = "Trap about to activate";
-      else if (phase === "active") title = "Trap active";
       hint = surfaceHelp[surface.kind];
     }
     this.set("hint-title", title);

@@ -936,7 +936,7 @@ async function start() {
     params.has("visual-review")
   ) {
     void import("./visual-review").then(({ installVisualReview }) =>
-      installVisualReview({ load, current: () => sim, show }),
+      installVisualReview({ load, current: () => sim, show, scene }),
     );
   }
   platform.progress(Object.keys(saves.value.stars).length);

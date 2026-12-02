@@ -195,7 +195,7 @@ export class GameScene {
   giants: Giant[] = [];
   boxes: T.Mesh[] = [];
   tileMeshes = new Map<string, T.Mesh>();
-  trapProps = new Map<string, { body: T.Object3D; signal: T.Object3D }>();
+  trapProps = new Map<string, T.Group>();
   rings: T.Mesh[] = [];
   bursts: T.Mesh[] = [];
   sparks!: T.Points;
@@ -1244,6 +1244,8 @@ export class GameScene {
     iron: T.MeshStandardMaterial,
     brass: T.MeshStandardMaterial,
     stone: T.MeshStandardMaterial,
+    hardware: T.MeshStandardMaterial,
+    frames: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>[],
   ) {
     const { x, z, kind } = tile;
     const root = place(new T.Group(), x, 0, z);
@@ -1257,7 +1259,7 @@ export class GameScene {
       size: [number, number, number],
       parent: T.Object3D = root,
     ) => this.mesh(name, material, ...at, ...size, parent);
-    const signal = part("plate", brass, [0, 0.095, 0.44], [0.27, 0.026, 0.05]);
+    part("plate", brass, [0, 0.095, 0.44], [0.27, 0.026, 0.05]);
     if (kind === "gear") {
       part("cylinder", iron, [0, 0.062, 0], [0.87, 0.09, 0.87]);
       part("gearWheel", brass, [0, 0, 0], [0.88, 0.085, 0.88], body);
@@ -1298,7 +1300,55 @@ export class GameScene {
         vent.rotation.y = lava ? 0 : x * 0.5;
       }
     }
-    this.trapProps.set(key(tile), { body, signal });
+    for (const child of root.children) {
+      if (child instanceof T.Mesh) frames.push(child);
+    }
+    if (body.children.length > 1)
+      this.mergeTrapParts(
+        body.children.filter(
+          (child): child is T.Mesh<T.BufferGeometry, T.MeshStandardMaterial> =>
+            child instanceof T.Mesh,
+        ),
+        hardware,
+        body,
+      );
+    this.trapProps.set(key(tile), body);
+  }
+  private mergeTrapParts(
+    parts: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>[],
+    material: T.MeshStandardMaterial,
+    parent: T.Object3D,
+  ) {
+    if (!parts.length) return;
+    const geometry = parts.map((part) => {
+      const mesh = part.geometry.index
+        ? part.geometry.toNonIndexed()
+        : part.geometry.clone();
+      if (parent === this.world) {
+        part.updateWorldMatrix(true, false);
+        mesh.applyMatrix4(part.matrixWorld);
+      } else {
+        part.updateMatrix();
+        mesh.applyMatrix4(part.matrix);
+      }
+      const color = part.material.color;
+      const rgb = new Float32Array(mesh.getAttribute("position").count * 3);
+      for (let index = 0; index < rgb.length; index += 3) {
+        rgb[index] = color.r;
+        rgb[index + 1] = color.g;
+        rgb[index + 2] = color.b;
+      }
+      mesh.setAttribute("color", new T.BufferAttribute(rgb, 3));
+      return mesh;
+    });
+    const combined = mergeGeometries(geometry);
+    geometry.forEach((mesh) => mesh.dispose());
+    if (!combined) return;
+    this.merged.push(combined);
+    parts.forEach((part) => part.removeFromParent());
+    const mesh = new T.Mesh(combined, material);
+    mesh.receiveShadow = true;
+    parent.add(mesh);
   }
   private surfaceTexture(kind: Hazard) {
     return this.texture((ctx) => {
@@ -1924,6 +1974,12 @@ export class GameScene {
     };
     const iron = this.mat(0x434650, { roughness: 0.73, metalness: 0.35 });
     const brass = this.mat(0xb68955, { roughness: 0.62, metalness: 0.34 });
+    const hardware = this.mat(0xffffff, {
+      vertexColors: true,
+      roughness: 0.72,
+      metalness: 0.24,
+    });
+    const frames: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>[] = [];
     const surfaceMaps = new Map<Hazard, T.Texture>();
     for (const p of level.tiles) {
       const color = hazardColors[p.kind];
@@ -1951,7 +2007,7 @@ export class GameScene {
         2 * hazardHalfSize,
       );
       this.tileMeshes.set(key(p), m);
-      if (danger) this.buildTrap(p, iron, brass, blocker);
+      if (danger) this.buildTrap(p, iron, brass, blocker, hardware, frames);
       if (p.kind === "resonance" || p.kind === "lantern") {
         this.mesh(
           p.kind === "resonance" ? "gem" : "rock",
@@ -1966,6 +2022,7 @@ export class GameScene {
         this.glow(this.world, color, p.x, 0.45, p.z, 1.45, 0.48);
       }
     }
+    this.mergeTrapParts(frames, hardware, this.world);
     this.markSurfaces(level);
     this.portal = new T.Group();
     place(this.portal, level.exit.x, 0.055, level.exit.z + portalPost.z);
@@ -2498,9 +2555,8 @@ export class GameScene {
       if (phase === "warning") mat.emissive.setHex(0xffba63);
       else mat.emissive.copy(mat.color);
       if (!prop || !motion) continue;
-      const { body, signal } = prop;
+      const body = prop;
       const { active, warning, recovery } = motion;
-      signal.position.y = 0.095 + (active ? 0.028 : warning * 0.018);
       if (tile.kind === "gear") {
         body.position.y = active ? 0.155 : 0.074 + warning * 0.075;
         body.rotation.y = this.reduced ? 0 : motion.gearAngle;

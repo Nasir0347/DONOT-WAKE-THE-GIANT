@@ -553,7 +553,10 @@ export class UI {
       hint = worldFeature[l.world].tip;
     } else if (l.world > 0 && s.time < 4) {
       title = themes[l.world][0];
-      hint = worldFeature[l.world].tip;
+      hint =
+        l.mode === "story" && l.world === 5
+          ? "Use the shaded opening or cross when the trap stops."
+          : worldFeature[l.world].tip;
     } else if (l.decoys && s.decoys === l.decoys && s.time < 11) {
       title = "Draw the guardian away";
       hint = v.touch

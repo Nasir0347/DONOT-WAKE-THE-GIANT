@@ -362,7 +362,23 @@ export function createLevel(n: number, mode: Mode = "story", seed = 0): Level {
         ].slice(0, 3 + Number(stage >= 3) + Number(stage >= 7));
   const boxes = n > 3 ? [{ x: 2, z: 3 }] : [];
   const fork = chamberFork(stage);
+  const shadowStory = mode === "story" && world === 5;
   const cover = [3, 5].flatMap((x) => [1, 2, 3, 4].map((z) => ({ x, z })));
+  const crossing = shadowStory
+    ? {
+        safeX: stage % 2 ? -4 : 2,
+        trapX: stage % 3 === 0 ? -1 : 0,
+        phase: (stage * 1.25) % 4,
+      }
+    : undefined;
+  if (crossing) {
+    // Put a required crystal across the wall, where the routes meet again.
+    treasures[0].z = -1;
+    if (treasures[1].z === 0) treasures[1].z = stage < 5 ? 1 : -1;
+    if (treasures[4]) treasures[4].z = -1;
+    for (let x = -4; x <= 2; x++)
+      if (x !== crossing.safeX && x !== crossing.trapX) cover.push({ x, z: 0 });
+  }
   const forkTiles: Tile[] = [
     {
       x: 4,
@@ -375,8 +391,24 @@ export function createLevel(n: number, mode: Mode = "story", seed = 0): Level {
   if (world === 1) forkTiles.push({ x: 4, z: 3, kind: "resonance", phase: 0 });
   if (world === 5) forkTiles.push({ x: 6, z: 3, kind: "lantern", phase: 0 });
   const challenge = mode === "story" ? campaignChallenge(n) : undefined;
-  if (challenge?.isMilestone && world !== 1)
+  if (challenge?.isMilestone && world !== 1 && !shadowStory)
     forkTiles.push({ x: 4, z: 3, kind: challenge.milestone, phase: stage % 4 });
+  const crossingAccess: Point[] = [];
+  if (crossing) {
+    for (const x of [crossing.safeX, crossing.trapX])
+      for (const z of [-1, 0, 1]) crossingAccess.push({ x, z });
+    forkTiles.push(
+      { x: crossing.safeX, z: 0, kind: "shadow", phase: 0 },
+      {
+        x: crossing.trapX,
+        z: 0,
+        kind: stage < 4 ? "gear" : "barrier",
+        phase: crossing.phase,
+      },
+    );
+    if (stage === 9)
+      forkTiles.push({ x: 4, z: 3, kind: "barrier", phase: 1.5 });
+  }
   const reserved = new Set(
     [
       spawn,
@@ -389,6 +421,7 @@ export function createLevel(n: number, mode: Mode = "story", seed = 0): Level {
       ...boxes,
       ...fork.quiet,
       ...fork.shortcut,
+      ...crossingAccess,
       ...cover,
       ...[0, 1, 2, 3].map((x) => ({ x, z: 5 })),
     ].map(key),

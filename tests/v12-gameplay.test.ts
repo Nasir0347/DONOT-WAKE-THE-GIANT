@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { campaign, portalPost } from "../src/levels";
+import { active, campaign, portalPost } from "../src/levels";
 import { idle, Simulation } from "../src/simulation";
 
 function chamber() {
@@ -145,6 +145,47 @@ it("checks occupied solid footprints and intentional lanes from four sides in Le
         sim.blocked(p.x, p.z),
         level.name + " surface " + JSON.stringify(p),
       ).toBe(false);
+    }
+  }
+});
+
+it("gives Shadow Labyrinth a solid crossing with safe shade and dangerous timed lanes", () => {
+  for (const level of campaign.slice(50, 60)) {
+    const trap = level.tiles.find(
+      (t) => t.z === 0 && (t.kind === "gear" || t.kind === "barrier"),
+    )!;
+    const shade = level.tiles.find((t) => t.z === 0 && t.kind === "shadow")!;
+    expect(trap, level.name).toBeDefined();
+    expect(shade, level.name).toBeDefined();
+    expect(level.treasures[0].z, level.name).toBeLessThan(trap.z);
+    expect(
+      level.walls.filter((p) => p.z === 0).length,
+      level.name,
+    ).toBeGreaterThanOrEqual(5);
+
+    for (const lane of [shade, trap]) {
+      expect(
+        level.tiles.filter((p) => p.x === lane.x && p.z === lane.z),
+        level.name,
+      ).toHaveLength(1);
+      const start = { x: lane.x, z: 1 };
+      const sim = new Simulation({ ...level, spawn: start, guardians: [] });
+      expect(sim.blocked(start.x, start.z), level.name).toBe(false);
+      expect(sim.blocked(lane.x, -1), level.name).toBe(false);
+      if (lane === trap) {
+        const phase = Array.from({ length: 40 }, (_, i) => i / 10).find(
+          (t) => active(trap, t) && active(trap, t + 0.8),
+        )!;
+        expect(phase, level.name).toBeDefined();
+        sim.time = phase;
+      }
+      for (let i = 0; i < 35 && !sim.outcome && sim.player.z >= -0.15; i++)
+        sim.update(1 / 60, { ...idle, z: -1, sprint: true });
+      if (lane === trap) expect(sim.failureCause, level.name).toBe(trap.kind);
+      else {
+        expect(sim.player.z, level.name).toBeLessThan(-0.15);
+        expect(sim.outcome, level.name).toBeNull();
+      }
     }
   }
 });

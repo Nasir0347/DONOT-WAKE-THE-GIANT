@@ -1,6 +1,6 @@
 {
-  "kind": "standalone",
-  "bundle": "assets/index-DpgH8DVT.js",
+  "sourceCommit": "6474e061860286db83f29753833ea35d1f0e8d04",
   "release": "1.2.0",
-  "sourceCommit": "06ad492db82b0a4480e306d0095339c3bc0ade24"
+  "kind": "standalone",
+  "bundle": "assets/index-B67LaDRw.js"
 }

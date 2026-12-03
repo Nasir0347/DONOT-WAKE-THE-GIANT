@@ -10,6 +10,7 @@ import {
 import { Platform } from "./platform";
 import {
   SaveStore,
+  applyStoryReward,
   joystickPreference,
   milestones,
   skins,
@@ -287,48 +288,38 @@ function chooseMode(mode: Mode) {
 }
 function finish() {
   if (screen !== "play" || !sim.outcome) return;
-  result = score(sim);
+  const stats = score(sim);
+  const walletBefore = saves.value.coins;
   const l = sim.level;
   lastRun = {
-    points: totals.points + result.points,
-    time: totals.time + sim.time,
+    points: totals.points + stats.points,
+    time: totals.time + stats.time,
     distance: totals.distance + sim.distance,
   };
   const won = sim.outcome === "win";
   retryHint = retries.record(l, sim.failureCause);
-  if (won) {
-    if (l.mode === "story") {
-      result.coins = saves.story(l.n, result.stars, result.coins);
-      platform.progress(Object.keys(saves.value.stars).length);
-      if ((l.n === 10 || l.n === 100) && result.coins > 0) platform.happy();
-    }
-    if (l.mode === "daily") {
-      if (saves.value.daily[l.seed]) result.coins = 0;
-      saves.change((s) => {
-        s.coins += result!.coins;
-        s.daily[l.seed] = Math.max(result!.points, s.daily[l.seed] ?? 0);
-      });
-    }
-    if (l.mode === "rush") {
-      if (l.n >= saves.value.rush)
-        saves.change((s) => {
-          s.coins += result!.coins;
-          s.rush = l.n + 1;
-        });
-      else result.coins = 0;
-    }
-    if (l.mode === "endless")
-      saves.change((s) => {
-        s.coins += result!.coins;
-      });
-  }
   const best =
     l.mode === "endless" && lastRun.points > saves.value.endless.points;
-  if (won)
-    for (const achievement of milestones(saves.value, l, result.stars))
-      sim.award(achievement);
-  if (best || sim.awards.size)
+  if (won || best || sim.awards.size)
     saves.change((s) => {
+      if (won) {
+        if (l.mode === "story") {
+          applyStoryReward(s, l.n, stats.stars, stats.coins);
+          if (l.n === 1) s.intro = true;
+        } else if (l.mode === "daily") {
+          if (!s.daily[l.seed]) s.coins += stats.coins;
+          s.daily[l.seed] = Math.max(stats.points, s.daily[l.seed] ?? 0);
+        } else if (l.mode === "rush") {
+          if (l.n >= s.rush) {
+            s.coins += stats.coins;
+            s.rush = l.n + 1;
+          }
+        } else {
+          s.coins += stats.coins;
+        }
+        for (const achievement of milestones(s, l, stats.stars))
+          sim.award(achievement);
+      }
       s.medals = [...new Set([...s.medals, ...sim.awards])];
       if (best)
         s.endless = {
@@ -337,11 +328,18 @@ function finish() {
           distance: Math.floor(lastRun.distance),
         };
     });
+  const walletAfter = saves.value.coins;
+  result = {
+    ...stats,
+    coins: walletAfter - walletBefore,
+    walletBefore,
+    walletAfter,
+  };
+  if (won && l.mode === "story") {
+    platform.progress(Object.keys(saves.value.stars).length);
+    if ((l.n === 10 || l.n === 100) && result.coins > 0) platform.happy();
+  }
   if (best && l.n > 3 && !won) platform.happy();
-  if (won && l.mode === "story" && l.n === 1)
-    saves.change((s) => {
-      s.intro = true;
-    });
   if (result.coins > 0) audio.coins();
   show(won ? (l.mode === "story" && l.n === 100 ? "final" : "win") : "fail");
 }

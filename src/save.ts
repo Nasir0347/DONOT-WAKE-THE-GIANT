@@ -320,14 +320,24 @@ export class SaveStore {
     return true;
   }
   story(n: number, stars: number, currency: number) {
-    const gained = Math.max(0, currency - (this.value.paid[n] ?? 0));
+    let gained = 0;
     this.change((s) => {
-      s.stars[n] = Math.max(stars, s.stars[n] ?? 0);
-      s.paid[n] = Math.max(currency, s.paid[n] ?? 0);
-      s.coins += gained;
+      gained = applyStoryReward(s, n, stars, currency);
     });
     return gained;
   }
+}
+export function applyStoryReward(
+  save: Save,
+  n: number,
+  stars: number,
+  currency: number,
+) {
+  const gained = Math.max(0, currency - (save.paid[n] ?? 0));
+  save.stars[n] = Math.max(stars, save.stars[n] ?? 0);
+  save.paid[n] = Math.max(currency, save.paid[n] ?? 0);
+  save.coins += gained;
+  return gained;
 }
 export function unlocked(save: Save) {
   let n = 1;

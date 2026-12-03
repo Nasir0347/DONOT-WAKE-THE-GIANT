@@ -226,6 +226,50 @@ select:focus-visible {
   margin: 1px 0 0;
   max-width: 215px;
 }
+.hud-world {
+  display: block;
+  margin-top: 3px;
+  color: #ded4f4;
+  font-size: 0.69rem;
+  line-height: 1.1;
+}
+.hud-attempt-row {
+  grid-area: status;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 5px;
+}
+.wallet-pill,
+.attempt-panel {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  font-size: 0.72rem;
+}
+.wallet-pill svg {
+  width: 14px;
+  height: 14px;
+  color: var(--gold);
+}
+.attempt-panel summary,
+.result-details summary {
+  cursor: pointer;
+}
+.attempt-details {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: 4px 10px;
+  padding-top: 6px;
+}
+.result-details {
+  margin: 8px 0;
+}
+.adventure-footer p {
+  margin: 0;
+  font-size: 0.8rem;
+}
 .crystal-pill {
   grid-area: crystals;
   display: flex;

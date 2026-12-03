@@ -49,8 +49,9 @@ describe("fixed-step gameplay", () => {
     ).toBe(2);
     const ice = new Simulation(campaign[20]);
     const ordinary = new Simulation(campaign[0]);
+    const lane = ice.level.fork.shortcut[3];
     for (const sim of [ice, ordinary]) {
-      Object.assign(sim.player, { x: 4, z: 2 });
+      Object.assign(sim.player, { x: sim === ice ? lane.x : 4, z: 2 });
       sim.velocity.z = -1;
       step(sim, 0.17);
     }

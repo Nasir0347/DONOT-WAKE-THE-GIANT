@@ -128,7 +128,10 @@ export type View = {
   previewSkin: number;
   mission: number;
   retryHint?: string;
-  result?: { stars: number; coins: number; quiet: number; points: number };
+  result?: ReturnType<typeof import("./simulation").score> & {
+    walletBefore: number;
+    walletAfter: number;
+  };
   total: { points: number; time: number; distance: number };
   reward: boolean;
   ad: boolean;
@@ -136,6 +139,10 @@ export type View = {
 };
 const worldColor = (i: number) =>
   "#" + themes[i][3].toString(16).padStart(6, "0");
+const attemptTime = (seconds: number) =>
+  `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+const quietDisplay = (percent: number | null) =>
+  percent === null ? "—" : percent + "%";
 function wrap(
   title: string,
   label: string,
@@ -202,12 +209,12 @@ export class UI {
     }
     if (screen === "play") {
       this.root.innerHTML = `<header class="game-hud">
-        <div class="level-pill hud-pill"><div class="level-number">${l.mode === "story" ? "Level " + l.n : modeInfo[l.mode].title + " " + l.n}</div><h1>${themes[l.world][0]}</h1></div>
+        <div class="level-pill hud-pill"><div class="level-number">${l.mode === "story" ? "Level " + l.n : modeInfo[l.mode].title + " " + l.n}</div><h1 data-value="mission">${l.name}</h1><small class="hud-world">${themes[l.world][0]}</small></div>
         <div class="crystal-pill hud-pill" aria-label="Crystals">${icon("gem")}<strong data-value="count">0 / ${l.treasures.length}</strong></div>
         <div class="noise hud-pill"><span class="noise-label">NOISE LEVEL</span><div class="meter" role="progressbar" aria-label="Chamber noise" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div><strong data-value="noise">0%</strong></div>
         <button class="icon-button mute-button" data-action="mute" aria-label="Toggle sound" aria-pressed="${save.settings.mute}">${icon(save.settings.mute ? "mute" : "sound")}</button>
         <button class="icon-button pause-button" data-action="pause" aria-label="Pause game">${icon("pause")}</button>
-      <div class="guardian-status hud-pill" role="status">${icon("eye")}<span data-value="guardian">Guardian sleeping</span>${l.decoys ? '<span class="decoy-count" data-value="decoys"></span>' : ""}<span class="bonus-count" data-value="bonus" hidden></span></div>
+      <div class="hud-attempt-row"><div class="guardian-status hud-pill" role="status">${icon("eye")}<span data-value="guardian">Guardian sleeping</span>${l.decoys ? '<span class="decoy-count" data-value="decoys"></span>' : ""}</div><div class="wallet-pill hud-pill" aria-label="Banked shards">${icon("gem")}<b data-value="wallet">${save.coins}</b><span>shards</span></div><details class="attempt-panel hud-pill"><summary>Stats</summary><div class="attempt-details"><span>Active <b data-value="attempt-time">0:00</b></span><span>Contacts <b data-value="contacts">0</b></span><span>Quiet <b data-value="quiet">—</b></span><span>Peak noise <b data-value="peak">0%</b></span><span>Gold <b data-value="bonus">0 / ${l.fork.bonus.length}</b></span></div></details></div>
       </header>
       ${!v.touch && l.n === 1 && l.mode === "story" && !save.intro ? `<aside class="opening-controls hud-pill" aria-label="Quick controls">${keyboardGuide(l)}</aside>` : ""}
       ${v.touch ? "" : `<button class="btn controls-toggle" data-action="controls" aria-keyshortcuts="H">${icon("keyboard")}Controls <kbd>H</kbd></button>`}<div class="hint hud-pill" role="status">${icon("star")}<div><strong data-value="hint-title"></strong><small data-value="hint"></small></div></div>
@@ -266,7 +273,7 @@ export class UI {
             return `<button class="mission-tile ${level.n === v.mission ? "selected" : ""}" data-action="select:${level.n}" aria-pressed="${level.n === v.mission}" title="${level.name}" aria-label="Level ${level.n}, ${level.name}, ${locked ? "locked" : earned ? earned + " stars" : "available"}" ${locked ? "disabled" : ""}><strong>${i + 1}</strong><span>${locked ? icon("lock") : earned ? `${icon("star")}${earned}` : icon("play")}</span></button>`;
           })
           .join("")}</div></div>
-        <div class="adventure-footer">${btn("mission-play", "Continue " + icon("arrow"), "primary", v.mission < first || v.mission >= first + 10 || v.mission > available)}</div></section>`;
+        <div class="adventure-footer"><p>Level ${v.mission} · ${campaign[v.mission - 1]?.name ?? "Choose a mission"} · ${save.coins} banked shards</p>${btn("mission-play", "Continue " + icon("arrow"), "primary", v.mission < first || v.mission >= first + 10 || v.mission > available)}</div></section>`;
     }
     if (screen === "modes")
       contents = wrap(
@@ -349,7 +356,8 @@ export class UI {
               ? "Endless results"
               : "Try again, Glim!";
       const row = r
-        ? `<div class="result-stats"><span><b>${r.coins}</b> shards earned</span>${won && sim.bonusCollected ? `<span><b>+${sim.bonusCollected * goldCrystalShards}</b> shards from ${sim.bonusCollected} gold ${sim.bonusCollected === 1 ? "crystal" : "crystals"}</span>` : ""}<span><b>${r.quiet}%</b> quiet time</span><span><b>${endless ? v.total.points : r.points}</b> points</span></div>`
+        ? `<div class="result-stats"><span><b>${r.coins}</b> shards banked</span><span>Balance <b>${r.walletBefore} → ${r.walletAfter}</b></span><span><b>${quietDisplay(r.quiet)}</b> quiet time</span><span><b>${r.points}</b> mission points</span><span><b>${attemptTime(r.time)}</b> active time</span></div>
+        <details class="result-details"><summary>Attempt details</summary><div class="result-stats"><span>Blue <b>${r.required} / ${r.requiredTotal}</b></span><span>Gold <b>${r.optional} / ${r.optionalTotal}</b></span><span>Contacts <b>${r.collisions}</b></span><span>Peak noise <b>${r.peak}%</b></span><span>Alerts <b>${r.alerts}</b></span><span>Chases <b>${r.chases}</b></span><span>Hazard hits <b>${r.hazardContacts}</b></span><span>Hides <b>${r.hides}</b></span></div></details>`
         : "";
       const next =
         won &&
@@ -361,7 +369,8 @@ export class UI {
         screen === "final"
           ? "CAMPAIGN COMPLETE"
           : modeInfo[l.mode].title.toUpperCase(),
-        `<p class="lead">${screen === "final" ? "Glim escaped all ten worlds and carried the ancient light home." : won ? l.name : sim.reason}</p>
+        `<p class="lead">${l.mode === "story" ? "Level " + l.n + " · " : ""}${l.name} · ${themes[l.world][0]}</p>
+   ${screen === "final" ? "<p>Glim escaped all ten worlds and carried the ancient light home.</p>" : won ? "" : `<p>${sim.reason}</p>`}
    ${won && r ? `<div class="result-stars" aria-label="${r.stars} stars">${[0, 1, 2].map((i) => `<i class="${i < r.stars ? "earned" : ""}">${icon("star")}</i>`).join("")}</div><p class="star-rule">1 star for escaping · +1 for 65% quiet time · +1 for peak noise below 55% and a time under 90s</p>` : ""}${row}
    ${next && l.mode === "story" ? `<p class="result-next-destination">Next · Level ${l.n + 1} · ${campaign[l.n].name}</p>` : ""}
    ${endless ? `<p>Run ${Math.floor(v.total.time)}s · ${Math.floor(v.total.distance)}m · Best ${save.endless.points} points</p>` : ""}
@@ -428,9 +437,13 @@ export class UI {
     this.set("noise", n + "%");
     this.set("guardian", "Guardian " + g.state.toLowerCase());
     this.set("count", `${s.collected} / ${l.treasures.length}`);
-    this.set("bonus", "· +" + s.bonusCollected + " gold");
-    this.root.querySelector<HTMLElement>("[data-value=bonus]")!.hidden =
-      !s.bonusCollected;
+    const stats = s.attemptStats();
+    this.set("wallet", String(v.save.coins));
+    this.set("attempt-time", attemptTime(stats.time));
+    this.set("contacts", String(stats.collisions));
+    this.set("quiet", quietDisplay(stats.quiet));
+    this.set("peak", stats.peak + "%");
+    this.set("bonus", `${stats.optional} / ${stats.optionalTotal}`);
     this.set("decoys", s.decoys ? `· ${s.decoys} echo` : "");
     this.root.dataset.threat =
       g.state === "Chasing" || g.state === "Awake"

@@ -299,6 +299,33 @@ function chamberFork(stage: number): Fork {
 export function dailySeed(date = new Date()) {
   return Number(date.toISOString().slice(0, 10).replaceAll("-", ""));
 }
+const challengeProfiles = [
+  ["Sneak over glass", 1.5, 0, "glass"],
+  ["Read echoes", 2, 0.05, "resonance"],
+  ["Brake before the cracked slab", 2.25, 0.05, "crack"],
+  ["Time vents and the bridge", 3, 0.1, "bridge"],
+  ["Read gear and barrier warnings", 3, 0.15, "barrier"],
+  ["Use shadow and avoid lantern exposure", 4, 0.16, "shadow"],
+  ["Steer against gusts before the deck", 3.25, 0.2, "vanish"],
+  ["Brake on moss before the boulder", 4, 0.23, "moss"],
+  ["Draw both guardians away with echoes", 4.5, 0.25, "barrier"],
+  ["Time the royal mechanisms around two guardians", 5, 0.3, "gear"],
+] as const satisfies readonly (readonly [string, number, number, Hazard])[];
+
+export function campaignChallenge(n: number) {
+  const world = Math.floor((n - 1) / 10);
+  const stage = (n - 1) % 10;
+  const [focus, sensitivity, memory, milestone] = challengeProfiles[world];
+  const weight = n <= 5 ? 0 : 0.5 + stage / 18;
+  return {
+    focus,
+    sensitivity: sensitivity * weight,
+    memory: memory * weight,
+    milestone,
+    mirror: n > 5 && (stage + world * 2) % 5 >= 3,
+    isMilestone: stage === 9,
+  };
+}
 export function createLevel(n: number, mode: Mode = "story", seed = 0): Level {
   const world =
     mode === "story"
@@ -347,6 +374,9 @@ export function createLevel(n: number, mode: Mode = "story", seed = 0): Level {
   ];
   if (world === 1) forkTiles.push({ x: 4, z: 3, kind: "resonance", phase: 0 });
   if (world === 5) forkTiles.push({ x: 6, z: 3, kind: "lantern", phase: 0 });
+  const challenge = mode === "story" ? campaignChallenge(n) : undefined;
+  if (challenge?.isMilestone && world !== 1)
+    forkTiles.push({ x: 4, z: 3, kind: challenge.milestone, phase: stage % 4 });
   const reserved = new Set(
     [
       spawn,
@@ -461,6 +491,24 @@ export function createLevel(n: number, mode: Mode = "story", seed = 0): Level {
     tiles.splice(index, 1);
   }
   preserveQuietAccess(level, cover);
+  if (challenge?.mirror) {
+    // Mirror the complete layout while keeping the gate's approach direction.
+    for (const point of new Set([
+      level.spawn,
+      level.exit,
+      level.bait,
+      ...level.walls,
+      ...level.treasures,
+      ...level.hides,
+      ...level.boxes,
+      ...level.tiles,
+      ...level.guardians,
+      ...level.fork.quiet,
+      ...level.fork.shortcut,
+      ...level.fork.bonus,
+    ]))
+      point.x = -point.x || 0;
+  }
   return level;
 }
 export const isDanger = (kind: Hazard) =>

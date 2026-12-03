@@ -1,5 +1,6 @@
 import {
   active,
+  campaignChallenge,
   crateHalfSize,
   hazardClearance,
   hazardHalfSize,
@@ -28,10 +29,11 @@ function playerHitsBox(
   cz: number,
   hx: number,
   hz: number,
+  radius = playerRadius,
 ) {
   const dx = Math.max(0, Math.abs(x - cx) - hx);
   const dz = Math.max(0, Math.abs(z - cz) - hz);
-  return dx * dx + dz * dz < playerRadius * playerRadius;
+  return dx * dx + dz * dz < radius * radius;
 }
 export const catchDuration = 0.85;
 export const escapeDuration = 0.28;
@@ -177,6 +179,12 @@ export class Simulation {
   noise = 0;
   peak = 0;
   quiet = 0;
+  collisions = 0;
+  alerts = 0;
+  chases = 0;
+  hazardContacts = 0;
+  hidesEntered = 0;
+  private contacts = new Set<string>();
   collected = 0;
   bonusCollected = 0;
   escapeAge = 0;
@@ -200,6 +208,7 @@ export class Simulation {
   portal = false;
   catching?: { guardian: Guardian; at: Point; height: number; age: number };
   private timedTiles: Tile[];
+  private readonly stealthPressure;
   private trapCues = new Map<Tile, number>();
   stepAge = 0;
   impactCooldown = 0;
@@ -207,6 +216,8 @@ export class Simulation {
   hideUsed = false;
   heading = 0;
   constructor(public level: Level) {
+    this.stealthPressure =
+      level.mode === "story" ? campaignChallenge(level.n) : undefined;
     this.player = { ...level.spawn };
     this.remaining = new Set(level.treasures.map(key));
     this.bonusRemaining = new Set(level.fork.bonus.map(key));
@@ -416,10 +427,17 @@ export class Simulation {
     return true;
   }
   sightRange(at: Point) {
-    return this.level.world !== 5 ||
+    if (
+      this.level.world !== 5 ||
       this.lanterns.some((t) => distance(t, at) < 1.3)
-      ? visionRange
-      : 2.35;
+    )
+      return visionRange;
+    if (
+      this.level.mode !== "story" ||
+      this.tiles.get(key(round(at)))?.kind === "shadow"
+    )
+      return 2.35;
+    return 3.35;
   }
   canSee(g: Guardian, p: Point) {
     const dx = p.x - g.pos.x,
@@ -497,6 +515,13 @@ export class Simulation {
   transition(g: Guardian, state: State) {
     if (g.state === state) return;
     g.state = state;
+    if (
+      state === "Suspicious" ||
+      state === "Investigating" ||
+      state === "Awake"
+    )
+      this.alerts++;
+    if (state === "Chasing") this.chases++;
     g.age = 0;
     g.repath = 0;
     if (state === "Awake") this.emit("wake", g.pos, 34);
@@ -559,7 +584,8 @@ export class Simulation {
     const visible = !this.hidden && this.canSee(g, this.player);
     if (visible) g.lastSeen = { ...this.player };
     let ready = g.age >= stateRules[g.state];
-    const threshold = this.level.difficulty * 9;
+    const threshold =
+      this.level.difficulty * 9 + (this.stealthPressure?.sensitivity ?? 0);
     if (alert.includes(g.state) && ready) {
       if (g.heard >= 90 - threshold) this.transition(g, "Awake");
       else if (g.heard >= 75 - threshold) this.transition(g, "Partially awake");
@@ -600,7 +626,7 @@ export class Simulation {
         this.steer(g, g.lastSeen, speed, dt);
         if (d < 1.12 && d > 0.54 && !this.hidden) this.close = true;
         if (this.tryCatch(g)) break;
-        if (ready && g.lost > 0.85) {
+        if (ready && g.lost > 0.85 + (this.stealthPressure?.memory ?? 0)) {
           g.echo = { ...g.lastSeen };
           this.transition(g, "Searching");
         }
@@ -655,79 +681,128 @@ export class Simulation {
     return true;
   }
   blocked(x: number, z: number) {
+    return this.solidAt(x, z) !== undefined;
+  }
+  private solidAt(x: number, z: number, radius = playerRadius, only?: string) {
     if (
-      Math.abs(x) > 6.5 - playerRadius ||
-      z < -5.5 + playerRadius ||
-      z > 5.5 - playerRadius
+      (!only || only === "edge") &&
+      (Math.abs(x) > 6.5 - radius || Math.abs(z) > 5.5 - radius)
     )
-      return true;
+      return "edge";
     const gx = Math.round(x),
       gz = Math.round(z);
     for (let a = gx - 1; a <= gx + 1; a++)
-      for (let b = gz - 1; b <= gz + 1; b++)
+      for (let b = gz - 1; b <= gz + 1; b++) {
+        const id = a + "," + b;
         if (
-          this.walls.has(a + "," + b) &&
-          playerHitsBox(x, z, a, b, wallHalfSize, wallHalfSize)
+          (!only || only === id) &&
+          this.walls.has(id) &&
+          playerHitsBox(x, z, a, b, wallHalfSize, wallHalfSize, radius)
         )
-          return true;
-    for (const box of this.boxes)
-      if (playerHitsBox(x, z, box.x, box.z, crateHalfSize, crateHalfSize))
-        return true;
+          return id;
+      }
+    for (let index = 0; index < this.boxes.length; index++) {
+      const box = this.boxes[index];
+      if (
+        playerHitsBox(x, z, box.x, box.z, crateHalfSize, crateHalfSize, radius)
+      ) {
+        const id = "crate:" + index;
+        if (!only || only === id) return id;
+      }
+    }
     for (const p of this.level.hides)
+      for (const side of [-1, 1])
+        if (
+          playerHitsBox(
+            x,
+            z,
+            p.x + side * hidePost.x,
+            p.z + hidePost.z,
+            hidePost.halfX,
+            hidePost.halfZ,
+            radius,
+          )
+        ) {
+          const id = "alcove:" + key(p) + ":" + side;
+          if (!only || only === id) return id;
+        }
+    const exit = this.level.exit;
+    for (const side of [-1, 1])
       if (
         playerHitsBox(
           x,
           z,
-          p.x - hidePost.x,
-          p.z + hidePost.z,
-          hidePost.halfX,
-          hidePost.halfZ,
-        ) ||
-        playerHitsBox(
-          x,
-          z,
-          p.x + hidePost.x,
-          p.z + hidePost.z,
-          hidePost.halfX,
-          hidePost.halfZ,
-        )
-      )
-        return true;
-    const exit = this.level.exit;
-    if (
-      playerHitsBox(
-        x,
-        z,
-        exit.x - portalPost.x,
-        exit.z + portalPost.z,
-        portalPost.halfX,
-        portalPost.halfZ,
-      ) ||
-      playerHitsBox(
-        x,
-        z,
-        exit.x + portalPost.x,
-        exit.z + portalPost.z,
-        portalPost.halfX,
-        portalPost.halfZ,
-      ) ||
-      (!this.portal &&
-        playerHitsBox(
-          x,
-          z,
-          exit.x,
+          exit.x + side * portalPost.x,
           exit.z + portalPost.z,
-          portalSeal.halfX,
-          portalSeal.halfZ,
-        ))
+          portalPost.halfX,
+          portalPost.halfZ,
+          radius,
+        )
+      ) {
+        const id = "post:" + side;
+        if (!only || only === id) return id;
+      }
+    if (
+      (!only || only === "seal") &&
+      !this.portal &&
+      playerHitsBox(
+        x,
+        z,
+        exit.x,
+        exit.z + portalPost.z,
+        portalSeal.halfX,
+        portalSeal.halfZ,
+        radius,
+      )
     )
-      return true;
+      return "seal";
+    if (only) return undefined;
     for (const g of this.guardians) {
       const dx = g.pos.x - x,
         dz = g.pos.z - z;
-      if (dx * dx + dz * dz < 0.69 * 0.69) return true;
+      if (dx * dx + dz * dz < 0.69 * 0.69) return "guardian";
     }
-    return false;
+  }
+  private moveAxis(axis: "x" | "z", destination: number, sprint: boolean) {
+    const origin = this.player[axis];
+    const steps = Math.ceil(Math.abs(destination - origin) / playerRadius);
+    for (let i = 1; i <= steps; i++) {
+      const position = origin + ((destination - origin) * i) / steps;
+      const hit = this.solidAt(
+        axis === "x" ? position : this.player.x,
+        axis === "z" ? position : this.player.z,
+      );
+      if (!hit) {
+        this.player[axis] = position;
+        continue;
+      }
+      if (hit !== "guardian" && !this.contacts.has(hit)) {
+        this.contacts.add(hit);
+        this.collisions++;
+      }
+      if (sprint && this.impactCooldown <= 0) {
+        this.sound(this.player, 16, 8);
+        this.impactCooldown = 0.48;
+      }
+      this.velocity[axis] = 0;
+      break;
+    }
+  }
+  private clearsExit(previousZ: number, wasUnlocked: boolean) {
+    const { x, z } = this.level.exit;
+    const plane = z + portalPost.z;
+    const localX = Math.abs(this.player.x - x);
+    const rear = plane - portalPost.halfZ - playerRadius;
+    // X resolves first, so this is the accepted longitudinal segment at a fixed X.
+    if (!wasUnlocked || this.player.z > plane || localX >= portalPost.x) {
+      this.enteringExit = false;
+      return false;
+    }
+    if (previousZ > plane)
+      this.enteringExit =
+        localX <= portalPost.x - portalPost.halfX - playerRadius;
+    // The cleared side of a rounded post permits more lateral room than its center.
+    return this.enteringExit && previousZ > rear && this.player.z <= rear;
   }
   update(dt: number, input: Input) {
     if (this.outcome) {
@@ -767,10 +842,10 @@ export class Simulation {
       this.sound(echo.point, echo.power, 10, "echo");
     }
     this.noise = Math.max(0, this.noise - 7.4 * dt);
-    if (this.noise < 30) this.quiet += dt;
     const hide = this.level.hides.find((p) => distance(p, this.player) < 0.62);
     if (input.interact && hide) {
       this.hidden = !this.hidden;
+      if (this.hidden) this.hidesEntered++;
       this.hideUsed = true;
       this.emit("hide");
       if (
@@ -855,27 +930,13 @@ export class Simulation {
     const x = this.player.x + this.velocity.x * dt,
       z = this.player.z + this.velocity.z * dt;
     const before = { ...this.player };
-    if (!this.blocked(x, this.player.z)) this.player.x = x;
-    else {
-      if (sprint && this.impactCooldown <= 0) {
-        this.sound(this.player, 16, 8);
-        this.impactCooldown = 0.48;
-      }
-      this.velocity.x = 0;
-    }
-    if (
-      !this.blocked(this.player.x, z) &&
-      (Math.abs(z - before.z) <= playerRadius ||
-        this.canWalkSegment({ x: this.player.x, z }, this.player))
-    )
-      this.player.z = z;
-    else {
-      if (sprint && this.impactCooldown <= 0) {
-        this.sound(this.player, 16, 8);
-        this.impactCooldown = 0.48;
-      }
-      this.velocity.z = 0;
-    }
+    const wasUnlocked = this.portal;
+    this.moveAxis("x", x, sprint);
+    this.moveAxis("z", z, sprint);
+    const clearedExit = this.clearsExit(before.z, wasUnlocked);
+    for (const id of this.contacts)
+      if (!this.solidAt(this.player.x, this.player.z, playerRadius + 0.085, id))
+        this.contacts.delete(id);
     const moved = distance(before, this.player);
     this.distance += moved;
     this.stepAge += moved;
@@ -909,20 +970,25 @@ export class Simulation {
         }
       }
     }
+    const contactTile = this.tiles.get(key(round(this.player)));
     if (
-      tile &&
-      isDanger(tile.kind) &&
-      active(tile, this.time) &&
-      this.height < hazardClearance(tile.kind) &&
-      Math.abs(tile.x - this.player.x) <= hazardHalfSize &&
-      Math.abs(tile.z - this.player.z) <= hazardHalfSize
+      contactTile &&
+      isDanger(contactTile.kind) &&
+      active(contactTile, this.time) &&
+      this.height < hazardClearance(contactTile.kind) &&
+      Math.abs(contactTile.x - this.player.x) <= hazardHalfSize &&
+      Math.abs(contactTile.z - this.player.z) <= hazardHalfSize
     ) {
+      this.hazardContacts++;
       this.fail(
-        `Glim was caught by ${tile.kind === "vanish" ? "a fading platform" : "the " + tile.kind}.`,
-        tile.kind,
+        `Glim was caught by ${contactTile.kind === "vanish" ? "a fading platform" : "the " + contactTile.kind}.`,
+        contactTile.kind,
       );
     }
-    if (this.outcome) return;
+    if (this.outcome) {
+      if (this.noise < 30) this.quiet += dt;
+      return;
+    }
     for (const p of this.level.fork.bonus) {
       if (
         distance(p, this.player) < 0.49 &&
@@ -949,28 +1015,13 @@ export class Simulation {
         }
       }
     this.guardians.forEach((g) => this.updateGuardian(g, dt));
+    if (this.noise < 30) this.quiet += dt;
     if (
       this.close &&
       this.guardians.every((g) => distance(g.pos, this.player) > 2)
     )
       this.award("Close Call");
-    const exit = this.level.exit;
-    const plane = exit.z + portalPost.z;
-    const halfOpening = portalPost.x - portalPost.halfX - playerRadius;
-    if (
-      !this.portal ||
-      Math.abs(this.player.x - exit.x) > halfOpening ||
-      this.player.z > plane
-    )
-      this.enteringExit = false;
-    else if (before.z > plane && this.player.z <= plane)
-      this.enteringExit = true;
-    if (
-      !this.outcome &&
-      this.enteringExit &&
-      before.z > plane - portalPost.halfZ - playerRadius &&
-      this.player.z <= plane - portalPost.halfZ - playerRadius
-    ) {
+    if (!this.outcome && clearedExit) {
       this.outcome = "win";
       if (this.peak < 25) this.award("Perfect Sneak");
       if (
@@ -984,12 +1035,33 @@ export class Simulation {
       this.emit("win");
     }
   }
+  attemptStats() {
+    return {
+      time: this.time,
+      required: this.collected,
+      requiredTotal: this.level.treasures.length,
+      optional: this.bonusCollected,
+      optionalTotal: this.level.fork.bonus.length,
+      collisions: this.collisions,
+      alerts: this.alerts,
+      chases: this.chases,
+      hazardContacts: this.hazardContacts,
+      hides: this.hidesEntered,
+      peak: Math.round(this.peak),
+      quiet:
+        this.time > 0
+          ? Math.min(100, Math.round((100 * this.quiet) / this.time))
+          : null,
+    };
+  }
 }
 export function score(sim: Simulation) {
-  const quiet = Math.round((100 * sim.quiet) / Math.max(0.01, sim.time));
+  const stats = sim.attemptStats();
   const stars =
     sim.outcome === "win"
-      ? 1 + Number(quiet >= 65) + Number(sim.peak < 55 && sim.time < 90)
+      ? 1 +
+        Number((stats.quiet ?? 0) >= 65) +
+        Number(sim.peak < 55 && sim.time < 90)
       : 0;
   const coins = stars
     ? sim.collected * 5 +
@@ -998,7 +1070,7 @@ export function score(sim: Simulation) {
       sim.awards.size * 2
     : 0;
   return {
-    quiet,
+    ...stats,
     stars,
     coins,
     points:

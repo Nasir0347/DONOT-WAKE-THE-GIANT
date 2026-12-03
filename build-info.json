@@ -1,6 +1,6 @@
 {
-  "sourceCommit": "6a216fd0a36c82109aaa31d76234812e2a7fc8cd",
+  "kind": "standalone",
+  "bundle": "assets/index-DADGcWHr.js",
   "release": "1.2.0",
-  "bundle": "assets/index-BSDWkhPT.js",
-  "kind": "standalone"
+  "sourceCommit": "547ea516ba6d502a86d527b7b71d683593abfefd"
 }

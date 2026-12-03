@@ -605,11 +605,15 @@ test("persists the mobile sliders and starts the floating pad under the thumb", 
       floatingStick: true,
     });
     const stick = page.locator(".joystick");
-    const base = (await stick.boundingBox())!;
+    const base = await stick.evaluate((el) =>
+      el.getBoundingClientRect().toJSON(),
+    );
     expect(base.width).toBeGreaterThan(120);
     const client = await context.newCDPSession(page);
-    const x = Math.round(base.x + base.width / 2 + 18),
-      y = Math.round(base.y - 17);
+    const { x, y } = await page.evaluate(() => ({
+      x: Math.round(innerWidth * 0.72),
+      y: Math.round(innerHeight * 0.42),
+    }));
     await client.send("Input.dispatchTouchEvent", {
       type: "touchStart",
       touchPoints: [{ x, y, id: 1 }],
@@ -632,10 +636,201 @@ test("persists the mobile sliders and starts the floating pad under the thumb", 
       type: "touchCancel",
       touchPoints: [],
     });
-    await expect
-      .poll(async () => Math.round((await stick.boundingBox())!.y))
-      .toBe(Math.round(base.y));
+    await expect(stick).toBeHidden();
   } finally {
     await context.close();
   }
+});
+
+test("floating joystick reaches nine regions and releases the controlling touch", async ({
+  browser,
+}, info) => {
+  test.skip(info.project.name !== "Chromium", "Chromium touch input emulation");
+  const results: unknown[] = [];
+  for (const [width, height] of [
+    [390, 844],
+    [844, 390],
+    [820, 1180],
+    [1024, 768],
+  ]) {
+    const context = await browser.newContext({
+      hasTouch: true,
+      isMobile: true,
+      viewport: { width, height },
+    });
+    try {
+      const page = await context.newPage();
+      await page.addInitScript(() =>
+        localStorage.setItem(
+          "dwg-save",
+          JSON.stringify({
+            version: 1,
+            settings: {
+              floatingStick: true,
+              stickSize: 120,
+              stickSensitivity: 150,
+            },
+          }),
+        ),
+      );
+      await page.goto("/nested/game/?metrics&visual-review");
+      await playable(page);
+      await page.evaluate(() =>
+        (
+          window as unknown as { giantVisualReview: (id: string) => void }
+        ).giantVisualReview("mission-5"),
+      );
+      const client = await context.newCDPSession(page);
+      const stick = page.locator(".joystick");
+      const send = (
+        type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel",
+        touchPoints: { x: number; y: number; id: number }[] = [],
+      ) => client.send("Input.dispatchTouchEvent", { type, touchPoints });
+      await expect(stick).toBeHidden();
+      const spots = await page.evaluate(() => {
+        const points: { x: number; y: number }[] = [];
+        const pointsOnPlayfield: { x: number; y: number }[] = [];
+        for (let y = 12; y <= innerHeight - 12; y += 8)
+          for (let x = 12; x <= innerWidth - 12; x += 8)
+            if (
+              [
+                [0, 0],
+                [16, 0],
+                [-16, 0],
+                [0, 16],
+                [0, -16],
+              ].every(([dx, dy]) => {
+                const entry = document.elementFromPoint(x + dx, y + dy);
+                return !entry || entry.id === "interface";
+              })
+            )
+              pointsOnPlayfield.push({ x, y });
+        for (const y of [12, innerHeight / 2, innerHeight - 12])
+          for (const x of [12, innerWidth / 2, innerWidth - 12]) {
+            const nearest = pointsOnPlayfield
+              .filter((point) => !points.includes(point))
+              .sort(
+                (a, b) =>
+                  Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y),
+              )[0];
+            points.push(nearest);
+          }
+        return points;
+      });
+      for (const [region, spot] of spots.entries()) {
+        expect(spot, "open gameplay point in region " + region).toBeDefined();
+        await send("touchStart", [{ ...spot, id: 1 }]);
+        await expect(
+          stick,
+          `${width}×${height} region ${region} at ${JSON.stringify(spot)}`,
+        ).toBeVisible();
+        const rect = (await stick.boundingBox())!;
+        expect(rect.x).toBeGreaterThanOrEqual(-1);
+        expect(rect.y).toBeGreaterThanOrEqual(-1);
+        expect(rect.x + rect.width).toBeLessThanOrEqual(width + 1);
+        expect(rect.y + rect.height).toBeLessThanOrEqual(height + 1);
+        expect(rect.x + rect.width / 2).toBeCloseTo(
+          Math.min(width - rect.width / 2, Math.max(rect.width / 2, spot.x)),
+          0,
+        );
+        expect(rect.y + rect.height / 2).toBeCloseTo(
+          Math.min(height - rect.height / 2, Math.max(rect.height / 2, spot.y)),
+          0,
+        );
+        await send("touchEnd");
+        await expect(stick).toBeHidden();
+      }
+      const anchor = { ...spots[4], id: 1 };
+      await send("touchStart", [anchor]);
+      for (let i = 0; i < 8; i++) {
+        const angle = (i * Math.PI) / 4;
+        await send("touchMove", [
+          {
+            ...anchor,
+            x: anchor.x + Math.cos(angle) * 42,
+            y: anchor.y + Math.sin(angle) * 42,
+          },
+        ]);
+        await expect
+          .poll(async () => {
+            const vector = await stick.evaluate((el) => [
+              parseFloat(el.style.getPropertyValue("--jx")),
+              parseFloat(el.style.getPropertyValue("--jz")),
+            ]);
+            return (
+              (vector[0] * Math.cos(angle) + vector[1] * Math.sin(angle)) /
+              Math.hypot(...vector)
+            );
+          })
+          .toBeGreaterThan(0.97);
+      }
+      const run = (await page
+        .getByRole("button", { name: "Hold to sprint" })
+        .boundingBox())!;
+      const runTouch = {
+        x: run.x + run.width / 2,
+        y: run.y + run.height / 2,
+        id: 2,
+      };
+      await send("touchMove", [{ ...anchor, y: anchor.y - 38 }]);
+      const vector = await stick.evaluate((el) =>
+        el.style.getPropertyValue("--jz"),
+      );
+      await send("touchStart", [{ ...anchor, y: anchor.y - 38 }, runTouch]);
+      await send("touchMove", [
+        { ...anchor, y: anchor.y - 38 },
+        { ...runTouch, x: runTouch.x + 12 },
+      ]);
+      await expect(stick).toBeVisible();
+      expect(
+        await stick.evaluate((el) => el.style.getPropertyValue("--jz")),
+      ).toBe(vector);
+      await send("touchCancel");
+      await expect(stick).toBeHidden();
+      for (const control of ["sprint", "jump", "decoy"]) {
+        const rect = (await page
+          .locator('[data-control="' + control + '"]')
+          .boundingBox())!;
+        await send("touchStart", [
+          { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, id: 2 },
+        ]);
+        await expect(stick).toBeHidden();
+        await send("touchEnd");
+      }
+      const hud = (await page.getByLabel("Banked shards").boundingBox())!;
+      await send("touchStart", [
+        { x: hud.x + hud.width / 2, y: hud.y + hud.height / 2, id: 2 },
+      ]);
+      await expect(stick).toBeHidden();
+      await send("touchEnd");
+      await send("touchStart", [anchor]);
+      await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+      await expect(stick).toBeHidden();
+      await send("touchEnd");
+      await send("touchStart", [anchor]);
+      await page.setViewportSize({ width: height, height: width });
+      await expect(stick).toBeHidden();
+      await send("touchEnd");
+      await page.getByRole("button", { name: "Pause game" }).tap();
+      await expect(page.locator("#interface")).toHaveAttribute(
+        "data-screen",
+        "pause",
+      );
+      await expect(stick).toHaveCount(0);
+      results.push({
+        width,
+        height,
+        regions: spots,
+        directions: 8,
+        multiTouch: true,
+        rotation: true,
+      });
+    } finally {
+      await context.close();
+    }
+  }
+  await info.attach("floating-joystick-regions", {
+    body: JSON.stringify(results),
+    contentType: "application/json",
+  });
 });

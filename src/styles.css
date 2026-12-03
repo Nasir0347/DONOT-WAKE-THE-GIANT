@@ -521,12 +521,20 @@ select:focus-visible {
   height: var(--stick);
   touch-action: none;
 }
-#interface[data-floating="true"][data-touch="true"] .stick-zone::before {
-  content: "";
-  position: absolute;
-  inset: -35px -14px -9px;
+#interface[data-screen="play"][data-touch="true"][data-floating="true"] {
   pointer-events: auto;
   touch-action: none;
+}
+#interface[data-screen="play"][data-touch="true"][data-floating="true"]
+  :is(.hud-pill, .toast.show) {
+  pointer-events: auto;
+}
+#interface[data-floating="true"] .joystick {
+  visibility: hidden;
+  pointer-events: none;
+}
+#interface[data-floating="true"] .joystick[data-active="true"] {
+  visibility: visible;
 }
 .touch .joystick {
   translate: var(--float-x, 0px) var(--float-y, 0px);

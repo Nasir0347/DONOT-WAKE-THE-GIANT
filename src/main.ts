@@ -154,6 +154,7 @@ let joy:
       y: number;
       radius: number;
       el: HTMLElement;
+      capture: HTMLElement;
     }
   | undefined;
 let move = { x: 0, z: 0 };
@@ -196,9 +197,12 @@ function resetInput() {
 }
 function releaseJoy() {
   if (joy) {
-    for (const key of ["--jx", "--jz", "--float-x", "--float-y"])
-      joy.el.style.removeProperty(key);
+    const { el, capture, id } = joy;
     joy = undefined;
+    delete el.dataset.active;
+    for (const key of ["--jx", "--jz", "--float-x", "--float-y"])
+      el.style.removeProperty(key);
+    if (capture.hasPointerCapture(id)) capture.releasePointerCapture(id);
   }
   move = { x: 0, z: 0 };
 }
@@ -674,9 +678,12 @@ coarsePointer.addEventListener("change", () => {
   if (running) drawUI();
 });
 window.addEventListener("touchend", unlockAudio, { passive: true });
-window.addEventListener("resize", () => {
-  if (joy) resetInput();
-});
+function resetTouchOnResize() {
+  if (joy || runPointers.size) resetInput();
+}
+window.addEventListener("resize", resetTouchOnResize);
+window.visualViewport?.addEventListener("resize", resetTouchOnResize);
+window.screen.orientation?.addEventListener("change", resetTouchOnResize);
 function setJoy(e: PointerEvent) {
   if (!joy || e.pointerId !== joy.id) return;
   const dx = e.clientX - joy.x,
@@ -700,31 +707,46 @@ function setJoy(e: PointerEvent) {
 ui.root.addEventListener("pointerdown", (e) => {
   if (screen !== "play") return;
   const target = e.target as HTMLElement;
-  const zone = target.closest<HTMLElement>(".stick-zone");
-  const floating = Boolean(
-    zone && e.pointerType === "touch" && saves.value.settings.floatingStick,
-  );
-  const joystick = floating
-    ? zone!.querySelector<HTMLElement>(".joystick")
-    : target.closest<HTMLElement>(".joystick");
   const control = target.closest<HTMLButtonElement>("[data-control]");
+  const floating = touch && saves.value.settings.floatingStick;
+  const joystick = floating
+    ? e.pointerType === "touch" &&
+      !target.closest(
+        "button, input, select, textarea, a, summary, [role=button], .hud-pill, .toast, .veil",
+      )
+      ? ui.root.querySelector<HTMLElement>(".joystick")
+      : null
+    : target.closest<HTMLElement>(".joystick");
   if (joystick && !joy) {
     e.preventDefault();
     const b = joystick.getBoundingClientRect();
-    const bounds = ui.root.getBoundingClientRect();
-    const cx = b.x + b.width / 2,
-      cy = b.y + b.height / 2;
-    const x = Math.max(
-      bounds.left + b.width / 2,
-      Math.min(bounds.right - b.width / 2, e.clientX),
-    );
-    const y = Math.max(
-      bounds.top + b.height / 2,
-      Math.min(bounds.bottom - b.height / 2, e.clientY),
-    );
+    const cx = b.x + b.width / 2;
+    const cy = b.y + b.height / 2;
+    const capture = floating ? ui.root : joystick;
     if (floating) {
+      const bounds = ui.root.getBoundingClientRect();
+      const viewport = window.visualViewport;
+      const left = Math.max(bounds.left, viewport?.offsetLeft ?? 0);
+      const top = Math.max(bounds.top, viewport?.offsetTop ?? 0);
+      const right = Math.min(
+        bounds.right,
+        (viewport?.offsetLeft ?? 0) + (viewport?.width ?? innerWidth),
+      );
+      const bottom = Math.min(
+        bounds.bottom,
+        (viewport?.offsetTop ?? 0) + (viewport?.height ?? innerHeight),
+      );
+      const x = Math.max(
+        left + b.width / 2,
+        Math.min(right - b.width / 2, e.clientX),
+      );
+      const y = Math.max(
+        top + b.height / 2,
+        Math.min(bottom - b.height / 2, e.clientY),
+      );
       joystick.style.setProperty("--float-x", x - cx + "px");
       joystick.style.setProperty("--float-y", y - cy + "px");
+      joystick.dataset.active = "true";
     }
     joy = {
       id: e.pointerId,
@@ -732,8 +754,9 @@ ui.root.addEventListener("pointerdown", (e) => {
       y: floating ? e.clientY : cy,
       radius: Math.min(b.width, b.height) / 2,
       el: joystick,
+      capture,
     };
-    (zone ?? joystick).setPointerCapture(e.pointerId);
+    capture.setPointerCapture(e.pointerId);
     setJoy(e);
   }
   if (control) {

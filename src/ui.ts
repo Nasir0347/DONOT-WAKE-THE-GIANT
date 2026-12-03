@@ -11,7 +11,14 @@ import {
   type Level,
   type Mode,
 } from "./levels";
-import { medalDetails, skins, unlocked, type Save } from "./save";
+import {
+  campaignCompleted,
+  medalDetails,
+  skins,
+  unlocked,
+  type Save,
+} from "./save";
+import type { Activity } from "./session";
 import { goldCrystalShards, type Simulation } from "./simulation";
 const paths: Record<string, string> = {
   crown: '<path d="m3 7 4 4 5-7 5 7 4-4-2 12H5L3 7Z"/><path d="M7 16h10"/>',
@@ -118,6 +125,7 @@ export type Screen =
   | "achievements"
   | "credits"
   | "final"
+  | "endgame"
   | "error"
   | "cover";
 export type View = {
@@ -127,7 +135,7 @@ export type View = {
   world: number;
   previewSkin: number;
   mission: number;
-  resumeTo?: Level;
+  activity: Activity;
   retryHint?: string;
   result?: ReturnType<typeof import("./simulation").score> & {
     walletBefore: number;
@@ -148,16 +156,70 @@ const attemptTime = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 const quietDisplay = (percent: number | null) =>
   percent === null ? "—" : percent + "%";
+function activeSession(save: Save, mode: Mode) {
+  const session = save.sessions[mode];
+  return mode === "daily" && session?.seed !== dailySeed()
+    ? undefined
+    : session;
+}
+function activityTitle(activity: Activity) {
+  return {
+    campaign: "Story Adventure",
+    random: "Random Mission",
+    replay: "Replay Adventure",
+    mastery: "Mastery",
+  }[activity];
+}
+function campaignSummary(save: Save) {
+  const stars = Object.values(save.stars);
+  const worlds = themes.filter((_, world) =>
+    Array.from({ length: 10 }, (_, i) => world * 10 + i + 1).every(
+      (n) => save.stars[n],
+    ),
+  ).length;
+  const three = stars.filter((value) => value === 3).length;
+  const total = stars.reduce((sum, n) => sum + n, 0);
+  return `<progress value="${stars.length}" max="100" aria-label="Campaign completion"></progress><p>${stars.length}/100 missions · ${worlds}/10 worlds · ${total}/300 stars</p><p>${three}/100 three-star clears · ${300 - total} stars to mastery</p><p>Story time since update ${attemptTime(save.activeSeconds.story)} · Replay ${attemptTime(save.replaySeconds)}</p><p>${save.coins} banked shards</p>`;
+}
+function modeProgress(save: Save, mode: Mode) {
+  const session = activeSession(save, mode);
+  const active = session
+    ? mode === "story"
+      ? `${activityTitle(session.activity)} · Level ${session.mission}`
+      : mode === "daily"
+        ? "Resume today's chamber"
+        : mode === "rush"
+          ? `Resume checkpoint ${session.mission}`
+          : `Resume run · Chamber ${session.mission} · ${session.total.points} banked run points`
+    : "";
+  const progress =
+    mode === "story"
+      ? `${Object.keys(save.stars).length}/100 cleared`
+      : mode === "daily"
+        ? `${Object.keys(save.daily).length} daily records`
+        : mode === "rush"
+          ? `Checkpoint ${save.rush} · ${save.rush - 1} cleared`
+          : `Best score ${save.endless.points} · Longest tracked run ${attemptTime(save.endlessBestTime)} · ${save.endlessRuns} runs ended`;
+  return `${active ? `<small>${active}</small>` : ""}<small>${progress}</small><small>Active time since update ${attemptTime(save.activeSeconds[mode])}</small>`;
+}
+function endgameActions(save: Save) {
+  return `<div class="menu-actions">${btn("random", "Play Random Mission", "primary")}${btn("worlds", "Replay Any Mission")}${btn("replay-adventure", save.replayNext ? "Continue Replay Adventure" : "Replay Adventure")}${btn(
+    "mastery",
+    "Play Mastery Challenge",
+    "",
+    Object.values(save.stars).every((n) => n === 3),
+  )}${btn("modes", "Game Modes")}</div>`;
+}
 function wrap(
   title: string,
   label: string,
   body: string,
-  back = "home",
+  back: string | null = "home",
   panelClass = "",
   footer = "",
 ) {
   const content = `<h2>${title}</h2>${body}`;
-  return `<section class="panel ${panelClass}" role="dialog" aria-label="${title}"><div class="panel-top"><button class="icon-button" data-action="${back}" aria-label="Back">${icon("back")}</button><span class="eyebrow">${label}</span><button class="icon-button" data-action="home" aria-label="Home">${icon("home")}</button></div>${footer ? `<div class="result-body">${content}</div>${footer}` : content}</section>`;
+  return `<section class="panel ${panelClass}" role="dialog" aria-label="${title}"><div class="panel-top">${back === null ? '<span class="panel-back-space" aria-hidden="true"></span>' : `<button class="icon-button" data-action="${back}" aria-label="Back">${icon("back")}</button>`}<span class="eyebrow">${label}</span><button class="icon-button" data-action="home" aria-label="Home">${icon("home")}</button></div>${footer ? `<div class="result-body">${content}</div>${footer}` : content}</section>`;
 }
 const logo = (large = false) =>
   `<div class="wordmark ${large ? "wordmark-large" : ""}">${large ? `<i class="crown">${icon("crown")}</i>` : ""}<span>DON’T WAKE</span><strong>THE GIANT</strong></div>`;
@@ -238,12 +300,41 @@ export class UI {
     }
     let contents = "";
     if (screen === "home") {
-      const nextLevel = v.resumeTo ?? campaign[unlocked(save) - 1];
+      const mode = save.lastMode ?? "story";
+      const session = activeSession(save, mode);
+      const nextLevel =
+        campaign[
+          (mode === "story"
+            ? (session?.mission ?? unlocked(save))
+            : unlocked(save)) - 1
+        ];
+      const returning = save.intro || !!save.lastMode;
+      const verb = returning
+        ? mode === "endless" && !session
+          ? "New Run"
+          : "Continue"
+        : "Play";
+      const label =
+        mode === "story"
+          ? (session?.activity !== undefined && session.activity !== "campaign"
+              ? activityTitle(session.activity) + " · "
+              : "") +
+            (campaignCompleted(save) && !session
+              ? "Campaign complete"
+              : "Level " + nextLevel.n + " · " + nextLevel.name)
+          : modeInfo[mode].title +
+            (mode === "daily"
+              ? " · Today's challenge"
+              : mode === "rush"
+                ? " · Checkpoint " + (session?.mission ?? save.rush)
+                : session
+                  ? " · Chamber " + session.mission
+                  : " · New run");
       contents = `<div class="home-top"><div class="hud-pill currency">${icon("gem")}<strong>${save.coins}</strong><span>Shards</span></div><button class="icon-button trophy-button" data-action="achievements" aria-label="Achievements">${icon("trophy")}</button></div>
       <section class="hero" aria-label="Main menu">
         ${logo(true)}<p class="tagline">Collect crystals. Stay quiet. Escape.</p>
-        ${btn("continue", `${icon("play")} <span>${save.intro || v.resumeTo ? "Continue" : "Play"}</span>`, "gold play-button")}
-        ${save.intro || v.resumeTo ? `<p class="continue-destination">${nextLevel.mode === "story" ? "Level " : modeInfo[nextLevel.mode].title + " "}${nextLevel.n} · ${nextLevel.name}</p>` : ""}
+        ${btn("continue", `${icon("play")} <span>${verb}</span>`, "gold play-button")}
+        ${returning ? `<p class="continue-destination">${label}</p>` : ""}${campaignCompleted(save) ? btn("endgame", "Campaign complete", "plain") : ""}
         <div class="hero-links">${btn("worlds", "Missions")}${btn("modes", '<span>Modes</span><span class="sr-only">Game modes</span>').replace('data-action="modes"', 'aria-label="Game modes" data-action="modes"')}${btn("shop", "Skins").replace('data-action="shop"', 'aria-label="Glim skins" data-action="shop"')}</div>
         <div class="hero-settings">${btn("settings", icon("cog") + " Settings")}${btn("credits", icon("info") + " Credits")}</div>
       </section>`;
@@ -291,16 +382,24 @@ export class UI {
         `<div class="cards">${Object.entries(modeInfo)
           .map(
             ([id, m]) =>
-              `<button class="world-card mode-card mode-${id}" data-action="mode:${id}" ${unlocked(save) < m.unlock ? "disabled" : ""}>${icon(m.icon)}<span><b>${m.title}</b><small>${m.description}</small>${unlocked(save) < m.unlock ? `<small>Clear Chamber ${m.unlock - 1} to unlock</small>` : id === "endless" ? `<small>Best ${save.endless.points} pts · ${save.endless.time}s · ${save.endless.distance}m</small>` : id === "rush" ? `<small>Checkpoint ${save.rush}</small>` : ""}</span>${icon(unlocked(save) < m.unlock ? "lock" : "arrow")}</button>`,
+              `<button class="world-card mode-card mode-${id}" data-action="mode:${id}" ${unlocked(save) < m.unlock ? "disabled" : ""}>${icon(m.icon)}<span><b>${m.title}</b><small>${m.description}</small>${unlocked(save) < m.unlock ? `<small>Clear Chamber ${m.unlock - 1} to unlock</small>` : modeProgress(save, id as Mode)}</span>${icon(unlocked(save) < m.unlock ? "lock" : "arrow")}</button>`,
           )
-          .join("")}</div>`,
+          .join(
+            "",
+          )}</div>${activeSession(save, "endless") ? `<div class="menu-actions">${btn("new-endless", "New Endless Run")}</div>` : ""}`,
+      );
+    if (screen === "endgame")
+      contents = wrap(
+        "Campaign complete",
+        "THE KING IS AT REST",
+        campaignSummary(save) + endgameActions(save),
       );
     if (screen === "daily") {
       const seed = dailySeed();
       contents = wrap(
         "Daily Chamber",
         "DAILY PUZZLE",
-        `<p class="lead">UTC ${String(seed).replace(/^(....)(..)(..)$/, "$1-$2-$3")}</p><p>${themes[seed % 10][0]} · Personal best ${save.daily[seed] ?? 0} points</p><div class="menu-actions">${btn("daily-play", "Enter chamber", "primary")}</div>`,
+        `<p class="lead">UTC ${String(seed).replace(/^(....)(..)(..)$/, "$1-$2-$3")}</p><p>${themes[seed % 10][0]} · ${save.daily[seed] !== undefined ? `Completed · Best ${save.daily[seed]} points` : "Unfinished"}</p><p>Next challenge at 00:00 UTC${save.sessions.daily && !activeSession(save, "daily") ? " · Previous session expired" : ""}</p><div class="menu-actions">${btn("daily-play", "Enter chamber", "primary")}</div>`,
         "modes",
       );
     }
@@ -335,7 +434,7 @@ export class UI {
         "Glim skins",
         `${save.coins} SHARDS`,
         `<div class="skin-preview" aria-live="polite" style="--world:#${preview.color.toString(16).padStart(6, "0")}"><canvas data-scene-preview="skin" width="240" height="180" aria-hidden="true"></canvas><strong>${preview.name}</strong></div>
-        <div class="cards">${skins.map((skin, i) => `<div class="skin-card world-card" style="--world:#${skin.color.toString(16).padStart(6, "0")}"><i class="skin-orb"></i><div><b>${skin.name}</b><div class="skin-actions"><button class="btn plain" data-action="preview:${i}" aria-label="Preview ${skin.name}">${icon("eye")}Preview</button><button class="btn" data-action="skin:${i}" aria-label="${i === save.skin ? skin.name + " Equipped" : (save.owned.includes(i) ? "Equip " : save.coins < skin.cost ? "Insufficient shards for " : "Buy ") + skin.name}" ${i === save.skin || (!save.owned.includes(i) && save.coins < skin.cost) ? "disabled" : ""}>${icon(save.owned.includes(i) ? "check" : "gem")}${i === save.skin ? "Equipped" : save.owned.includes(i) ? "Equip" : (save.coins < skin.cost ? "Needs " : "") + skin.cost + " shards"}</button></div></div></div>`).join("")}</div>`,
+        <div class="cards">${skins.map((skin, i) => `<div class="skin-card world-card" style="--world:#${skin.color.toString(16).padStart(6, "0")}"><i class="skin-orb"></i><div><b>${skin.name}</b><div class="skin-actions"><button class="btn plain" data-action="preview:${i}" aria-label="Preview ${skin.name}">${icon("eye")}Preview</button><button class="btn" data-action="skin:${i}" aria-label="${i === save.skin ? skin.name + " Equipped" : (save.owned.includes(i) ? "Equip " : "earned" in skin ? "Complete the campaign to unlock " : save.coins < skin.cost ? "Insufficient shards for " : "Buy ") + skin.name}" ${i === save.skin || (!save.owned.includes(i) && ("earned" in skin || save.coins < skin.cost)) ? "disabled" : ""}>${icon(save.owned.includes(i) ? "check" : "gem")}${i === save.skin ? "Equipped" : save.owned.includes(i) ? "Equip" : "earned" in skin ? "Complete the campaign" : (save.coins < skin.cost ? "Needs " : "") + skin.cost + " shards"}</button></div></div></div>`).join("")}</div>`,
       );
     }
     if (screen === "achievements")
@@ -372,22 +471,22 @@ export class UI {
         won &&
         (l.mode === "endless" ||
           l.mode === "rush" ||
-          (l.mode === "story" && l.n < 100));
+          (l.mode === "story" && l.n < 100 && v.activity !== "mastery"));
       contents = wrap(
         title,
         screen === "final"
           ? "CAMPAIGN COMPLETE"
           : modeInfo[l.mode].title.toUpperCase(),
         `<p class="lead">${l.mode === "story" ? "Level " + l.n + " · " : ""}${l.name} · ${themes[l.world][0]}</p>
-   ${screen === "final" ? "<p>Glim escaped all ten worlds and carried the ancient light home.</p>" : won ? "" : `<p>${sim.reason}</p>`}
+   ${screen === "final" ? "<p>Glim carried the ancient light home.</p>" + campaignSummary(save) : won ? "" : `<p>${sim.reason}</p>`}
    ${won && r ? `<div class="result-stars" aria-label="${r.stars} stars">${[0, 1, 2].map((i) => `<i class="${i < r.stars ? "earned" : ""}">${icon("star")}</i>`).join("")}</div><p class="star-rule">1 star for escaping · +1 for 65% quiet time · +1 for peak noise below 55% and a time under 90s</p>` : ""}${row}
-   ${next && l.mode === "story" ? `<p class="result-next-destination">Next · Level ${l.n + 1} · ${campaign[l.n].name}</p>` : ""}
+   ${next && l.mode === "story" && v.activity !== "random" ? `<p class="result-next-destination">Next · Level ${l.n + 1} · ${campaign[l.n].name}</p>` : ""}
    ${endless ? `<p>Run ${Math.floor(v.total.time)}s · ${Math.floor(v.total.distance)}m · Best ${save.endless.points} points</p>` : ""}
    ${sim.awards.size ? `<p class="award-list">${[...sim.awards].join(" · ")}</p>` : ""}
    ${!won && v.retryHint ? `<details class="retry-hint"><summary>${icon("info")} Show a retry hint</summary><p>${v.retryHint}</p></details>` : ""}`,
-        "home",
+        null,
         "",
-        `<div class="result-actions">${next ? btn("next", l.mode === "rush" ? "Next checkpoint" : l.mode === "story" ? "Next level" : "Next chamber", "primary") : ""}${btn("restart", won ? "Replay" : "Retry", won ? "" : "primary")}${btn("home", icon("home") + " Menu")}${won && v.reward ? btn("reward", "Watch ad for 15 bonus shards", "primary", v.ad) : ""}${v.ad ? '<p role="status">Waiting for advertisement…</p>' : ""}</div>`,
+        `<div class="result-actions">${screen === "final" ? btn("random", "Play Random Mission", "primary") + btn("endgame", "Campaign Options") : ""}${next ? btn("next", l.mode === "rush" ? "Next checkpoint" : l.mode === "story" ? (v.activity === "random" ? "Next Random Mission" : "Next level") : "Next chamber", "primary") : ""}${btn("restart", won ? "Replay" : "Retry", won ? "" : "primary")}${btn("home", icon("home") + " Menu")}${won && v.reward ? btn("reward", "Watch ad for 15 bonus shards", "primary", v.ad) : ""}${v.ad ? '<p role="status">Waiting for advertisement…</p>' : ""}</div>`,
       );
     }
     if (screen === "error")

@@ -160,10 +160,17 @@ test("Basic warns before refresh and retries only within the same SDK session", 
   ).toBe(900);
 
   await page.reload();
+  await expect(game).toHaveAttribute("data-screen", "home", { timeout: 30000 });
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(game).toHaveAttribute("data-screen", "play", { timeout: 30000 });
   await settings();
   await expect(mute).toBeChecked();
-  await page.evaluate(() => Reflect.get(window, "releaseMock").changeAccount());
+  const previousWrites: number = await page.evaluate(() => {
+    const mock = Reflect.get(window, "releaseMock");
+    const writes = mock.writes;
+    mock.changeAccount();
+    return writes;
+  });
   await mute.uncheck();
   expect(
     await page.evaluate(() => sessionStorage.getItem("mock-scope-other")),
@@ -173,5 +180,5 @@ test("Basic warns before refresh and retries only within the same SDK session", 
       const mock = Reflect.get(window, "releaseMock");
       return [mock.ads, mock.adblock, mock.writes];
     }),
-  ).toEqual([0, 0, 0]);
+  ).toEqual([0, 0, previousWrites]);
 });

@@ -244,6 +244,98 @@ export class Simulation {
       target: "",
     }));
   }
+  snapshot() {
+    const {
+      time,
+      distance,
+      player,
+      velocity,
+      height,
+      vertical,
+      hidden,
+      noise,
+      peak,
+      quiet,
+      collisions,
+      alerts,
+      chases,
+      hazardContacts,
+      hidesEntered,
+      enteringExit,
+      echoes,
+      decoys,
+      boxes,
+      guardians,
+      stepAge,
+      impactCooldown,
+      close,
+      hideUsed,
+      heading,
+    } = this;
+    return {
+      time,
+      distance,
+      player,
+      velocity,
+      height,
+      vertical,
+      hidden,
+      noise,
+      peak,
+      quiet,
+      collisions,
+      alerts,
+      chases,
+      hazardContacts,
+      hidesEntered,
+      enteringExit,
+      echoes,
+      decoys,
+      boxes,
+      guardians,
+      stepAge,
+      impactCooldown,
+      close,
+      hideUsed,
+      heading,
+      lastGlass: Number.isFinite(this.lastGlass) ? this.lastGlass : null,
+      remaining: [...this.remaining],
+      bonusRemaining: [...this.bonusRemaining],
+      broken: [...this.broken],
+      awards: [...this.awards],
+      contacts: [...this.contacts],
+      trapCues: [...this.trapCues].map(
+        ([tile, cycle]) => [key(tile), cycle] as const,
+      ),
+    };
+  }
+
+  restore(s: ReturnType<Simulation["snapshot"]>) {
+    const {
+      remaining,
+      bonusRemaining,
+      broken,
+      awards,
+      contacts,
+      trapCues,
+      lastGlass,
+      ...state
+    } = s;
+    Object.assign(this, state);
+    this.lastGlass = lastGlass ?? -Infinity;
+    this.remaining = new Set(remaining);
+    this.bonusRemaining = new Set(bonusRemaining);
+    this.broken = new Set(broken);
+    this.awards = new Set(awards);
+    this.contacts = new Set(contacts);
+    this.trapCues = new Map(
+      trapCues.map(([id, value]) => [this.tiles.get(id)!, value]),
+    );
+    this.collected = this.level.treasures.length - remaining.length;
+    this.bonusCollected = this.level.fork.bonus.length - bonusRemaining.length;
+    this.portal = remaining.length === 0;
+  }
+
   emit(type: Event["type"], p = this.player, power?: number, text?: string) {
     this.events.push({ type, p: { ...p }, power, text });
   }

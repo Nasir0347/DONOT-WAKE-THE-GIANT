@@ -11,6 +11,8 @@ import { Platform } from "./platform";
 import {
   SaveStore,
   applyStoryReward,
+  campaignCompleted,
+  grantCampaignReward,
   joystickPreference,
   milestones,
   skins,
@@ -18,6 +20,12 @@ import {
   type Settings,
   type StoragePort,
 } from "./save";
+import {
+  resumeSession,
+  snapshotInterval,
+  type Activity,
+  type Session,
+} from "./session";
 import { GameScene } from "./scene";
 import {
   catchDuration,
@@ -159,7 +167,12 @@ let joy:
   | undefined;
 let move = { x: 0, z: 0 };
 const step = 1 / 60;
-let resumeTo: Level | undefined;
+let activity: Activity = "campaign";
+let sessionId = "";
+let runId = "";
+let trackedThrough = 0;
+let sessionStarted = false;
+let settled = false;
 let adventureBack: Screen = "home";
 let lastInterruption = -Infinity;
 let qualityApplied: Settings["quality"] | undefined;
@@ -169,7 +182,7 @@ const view = (): View => ({
   screen,
   world: selectedWorld,
   mission: selectedMission,
-  resumeTo,
+  activity,
   previewSkin,
   result,
   retryHint,
@@ -268,10 +281,56 @@ function settings() {
     scene.setQuality(qualityApplied);
   }
 }
-function load(level: Level, resetRun = true) {
-  resumeTo = undefined;
+function trackTime(save: typeof saves.value) {
+  const delta = Math.max(0, sim.time - trackedThrough);
+  save.activeSeconds[sim.level.mode] += delta;
+  if (activity === "replay") save.replaySeconds += delta;
+  trackedThrough = sim.time;
+}
+
+function persistAttempt(force = false) {
+  if (!sessionStarted || cover || settled || sim.outcome) return;
+  if (!force && sim.time - trackedThrough < snapshotInterval) return;
+  if (
+    sim.time === trackedThrough &&
+    saves.value.sessions[sim.level.mode]?.id === sessionId
+  )
+    return;
+  const { mode, n, seed } = sim.level;
+  const checkpoint = sim.snapshot();
+  const session: Session = {
+    schema: 1,
+    id: sessionId,
+    runId,
+    mode,
+    mission: n,
+    seed,
+    activity,
+    total: totals,
+    state: checkpoint,
+  };
+  saves.change((save) => {
+    trackTime(save);
+    save.lastMode = mode;
+    save.sessions[mode] = structuredClone(session);
+  });
+}
+
+function load(
+  level: Level,
+  resetRun = true,
+  nextActivity: Activity = "campaign",
+  restored?: { sim: Simulation; session: Session },
+) {
   if (resetRun) totals = { points: 0, time: 0, distance: 0 };
-  sim = new Simulation(level);
+  sim = restored?.sim ?? new Simulation(level);
+  if (restored) totals = restored.session.total;
+  activity = nextActivity;
+  sessionId = restored?.session.id ?? crypto.randomUUID();
+  runId = restored?.session.runId ?? (resetRun || !runId ? sessionId : runId);
+  trackedThrough = sim.time;
+  sessionStarted = true;
+  settled = false;
   result = undefined;
   retryHint = undefined;
   rewardUsed = false;
@@ -286,14 +345,52 @@ function load(level: Level, resetRun = true) {
   accumulator = 0;
   hudTime = 0;
   scene.paint(sim, 1, false);
+  persistAttempt(true);
   show(cover ? "cover" : "play");
 }
+
+function resumeMode(mode: Mode) {
+  const session = saves.value.sessions[mode];
+  if (!session) return false;
+  const available = unlocked(saves.value);
+  if (
+    mode === "story" &&
+    (session.mission > available ||
+      (session.activity !== "campaign" && !campaignCompleted(saves.value)))
+  )
+    return false;
+  const restored = resumeSession(session);
+  if (!restored) return false;
+  if (mode === "rush" && restored.level.n !== saves.value.rush) return false;
+  if (sessionStarted && !settled && !sim.outcome && sessionId === session.id) {
+    show("play");
+  } else {
+    load(restored.level, false, session.activity, { sim: restored, session });
+  }
+  return true;
+}
+
+function randomMission() {
+  if (!campaignCompleted(saves.value)) return;
+  const previous = saves.value.randomLast;
+  const pick =
+    (crypto.getRandomValues(new Uint32Array(1))[0] % (previous ? 99 : 100)) + 1;
+  const next = previous && pick >= previous ? pick + 1 : pick;
+  saves.value.randomLast = next;
+  load(campaign[next - 1], true, "random");
+}
+
 function unlockAudio() {
   audio.unlock();
 }
 function chooseMode(mode: Mode) {
   if (unlocked(saves.value) < modeInfo[mode].unlock) return;
+  if (resumeMode(mode)) return;
   if (mode === "story") {
+    if (campaignCompleted(saves.value)) {
+      show("endgame");
+      return;
+    }
     load(campaign[unlocked(saves.value) - 1]);
     return;
   }
@@ -305,7 +402,8 @@ function chooseMode(mode: Mode) {
   load(createLevel(mode === "rush" ? saves.value.rush : 1, mode, seed));
 }
 function finish() {
-  if (screen !== "play" || !sim.outcome) return;
+  if (screen !== "play" || !sim.outcome || settled) return;
+  settled = true;
   const stats = score(sim);
   const walletBefore = saves.value.coins;
   const l = sim.level;
@@ -318,34 +416,57 @@ function finish() {
   retryHint = retries.record(l, sim.failureCause);
   const best =
     l.mode === "endless" && lastRun.points > saves.value.endless.points;
-  if (won || best || sim.awards.size)
-    saves.change((s) => {
-      if (won) {
-        if (l.mode === "story") {
-          applyStoryReward(s, l.n, stats.stars, stats.coins);
-          if (l.n === 1) s.intro = true;
-        } else if (l.mode === "daily") {
-          if (!s.daily[l.seed]) s.coins += stats.coins;
-          s.daily[l.seed] = Math.max(stats.points, s.daily[l.seed] ?? 0);
-        } else if (l.mode === "rush") {
-          if (l.n >= s.rush) {
-            s.coins += stats.coins;
-            s.rush = l.n + 1;
-          }
-        } else {
+  saves.change((s) => {
+    trackTime(s);
+    if (s.sessions[l.mode]?.id === sessionId) delete s.sessions[l.mode];
+    s.lastMode = l.mode;
+    if (l.mode === "endless") {
+      s.endlessBestTime = Math.max(s.endlessBestTime, Math.floor(lastRun.time));
+      s.endlessBestChamber = Math.max(s.endlessBestChamber, l.n);
+      if (!won) s.endlessRuns++;
+    }
+    if (won) {
+      if (l.mode === "story") {
+        applyStoryReward(s, l.n, stats.stars, stats.coins);
+        if (l.n === 1) s.intro = true;
+        grantCampaignReward(s);
+        if (activity === "replay") s.replayNext = l.n < 100 ? l.n + 1 : 0;
+      } else if (l.mode === "daily") {
+        if (!s.daily[l.seed]) s.coins += stats.coins;
+        s.daily[l.seed] = Math.max(stats.points, s.daily[l.seed] ?? 0);
+      } else if (l.mode === "rush") {
+        if (l.n >= s.rush) {
           s.coins += stats.coins;
+          s.rush = l.n + 1;
         }
-        for (const achievement of milestones(s, l, stats.stars))
-          sim.award(achievement);
+      } else {
+        s.coins += stats.coins;
       }
-      s.medals = [...new Set([...s.medals, ...sim.awards])];
-      if (best)
-        s.endless = {
-          points: lastRun.points,
-          time: Math.floor(lastRun.time),
-          distance: Math.floor(lastRun.distance),
-        };
-    });
+      for (const achievement of milestones(s, l, stats.stars))
+        sim.award(achievement);
+    }
+    if (won && (l.mode === "endless" || l.mode === "rush") && l.n < 9999) {
+      const next = createLevel(l.n + 1, l.mode, l.seed);
+      s.sessions[l.mode] = {
+        schema: 1,
+        id: crypto.randomUUID(),
+        runId,
+        mode: l.mode,
+        mission: next.n,
+        seed: next.seed,
+        activity: "campaign",
+        total: lastRun,
+        state: new Simulation(next).snapshot(),
+      };
+    }
+    s.medals = [...new Set([...s.medals, ...sim.awards])];
+    if (best)
+      s.endless = {
+        points: lastRun.points,
+        time: Math.floor(lastRun.time),
+        distance: Math.floor(lastRun.distance),
+      };
+  });
   const walletAfter = saves.value.coins;
   result = {
     ...stats,
@@ -359,7 +480,13 @@ function finish() {
   }
   if (best && l.n > 3 && !won) platform.happy();
   if (result.coins > 0) audio.coins();
-  show(won ? (l.mode === "story" && l.n === 100 ? "final" : "win") : "fail");
+  show(
+    won
+      ? l.mode === "story" && l.n === 100 && campaignCompleted(saves.value)
+        ? "final"
+        : "win"
+      : "fail",
+  );
 }
 async function advertise(kind: "midgame" | "rewarded") {
   if (ad || !platform.ads) return false;
@@ -395,14 +522,46 @@ async function action(value: string) {
     return;
   }
   if (value === "pause" && screen === "play") {
+    persistAttempt(true);
     show("pause");
     return;
   }
   if (value === "continue") {
-    if (resumeTo === sim.level) {
-      resumeTo = undefined;
-      show("play");
-    } else load(campaign[unlocked(saves.value) - 1]);
+    const mode = saves.value.lastMode ?? "story";
+    chooseMode(mode);
+    return;
+  }
+  if (value === "endgame" && campaignCompleted(saves.value)) {
+    show("endgame");
+    return;
+  }
+  if (value === "random") {
+    randomMission();
+    return;
+  }
+  if (value === "replay-adventure" && campaignCompleted(saves.value)) {
+    if (
+      saves.value.sessions.story?.activity === "replay" &&
+      resumeMode("story")
+    )
+      return;
+    const next = saves.value.replayNext || 1;
+    saves.value.replayNext = next;
+    load(campaign[next - 1], true, "replay");
+    return;
+  }
+  if (value === "mastery" && campaignCompleted(saves.value)) {
+    const target = campaign.find((level) => saves.value.stars[level.n] < 3);
+    if (target) load(target, true, "mastery");
+    return;
+  }
+  if (
+    value === "new-endless" &&
+    unlocked(saves.value) >= modeInfo.endless.unlock
+  ) {
+    load(
+      createLevel(1, "endless", crypto.getRandomValues(new Uint32Array(1))[0]),
+    );
     return;
   }
   if (value === "resume") {
@@ -410,13 +569,23 @@ async function action(value: string) {
     return;
   }
   if (value === "restart") {
+    persistAttempt(true);
     const l = sim.level;
-    load(l, l.mode !== "endless" || screen === "fail");
-    if (l.mode === "endless" && l.n > 1 && totals.points === 0)
-      load(createLevel(1, "endless", l.seed));
+    if (l.mode === "endless" && (screen === "fail" || screen === "win"))
+      load(
+        createLevel(
+          1,
+          "endless",
+          crypto.getRandomValues(new Uint32Array(1))[0],
+        ),
+      );
+    else if (l.mode === "rush" && screen === "win")
+      load(createLevel(saves.value.rush, "rush", l.seed));
+    else load(l, l.mode !== "endless", activity);
     return;
   }
   if (value === "controls") {
+    if (screen === "play") persistAttempt(true);
     controlsBack = screen;
     show("controls");
     return;
@@ -435,16 +604,18 @@ async function action(value: string) {
     return;
   }
   if (value === "home") {
-    if (screen === "pause" || screen === "controls") resumeTo = sim.level;
+    if (screen === "pause" || screen === "controls") persistAttempt(true);
     show("home");
     return;
   }
   if (value === "adventure-back") {
-    show(adventureBack, "worlds");
+    if (screen === "levels") show("worlds", "world:" + selectedWorld);
+    else show(adventureBack, "worlds");
     return;
   }
   if (value === "worlds") {
-    adventureBack = screen === "pause" ? "pause" : "home";
+    adventureBack =
+      screen === "pause" || screen === "endgame" ? screen : "home";
     selectedMission = unlocked(saves.value);
     selectedWorld = Math.floor((selectedMission - 1) / 10);
     show("worlds");
@@ -498,11 +669,10 @@ async function action(value: string) {
       lastInterruption = performance.now();
       await advertise("midgame");
     }
-    if (l.mode === "story" && l.n < 100) load(campaign[l.n]);
-    else if (l.mode === "endless" || l.mode === "rush") {
-      totals = lastRun;
-      load(createLevel(l.n + 1, l.mode, l.seed), l.mode !== "endless");
-    }
+    if (l.mode === "story" && activity === "random") randomMission();
+    else if (l.mode === "story" && l.n < 100)
+      load(campaign[l.n], true, activity);
+    else if (l.mode === "endless" || l.mode === "rush") resumeMode(l.mode);
     return;
   }
   const [prefix, id] = value.split(":");
@@ -648,6 +818,10 @@ window.addEventListener("keydown", (e) => {
 });
 window.addEventListener("keyup", (e) => held.delete(inputCode(e)));
 function visibility() {
+  if (document.hidden && screen === "play") {
+    if (sim.outcome) finish();
+    else persistAttempt(true);
+  }
   focusLost = document.hidden;
   resetInput();
   audio.background = focusLost;
@@ -656,6 +830,12 @@ function visibility() {
   accumulator = 0;
 }
 document.addEventListener("visibilitychange", visibility);
+window.addEventListener("pagehide", () => {
+  if (screen === "play") {
+    if (sim.outcome) finish();
+    else persistAttempt(true);
+  }
+});
 window.addEventListener("blur", () => {
   resetInput();
   audio.background = true;
@@ -801,6 +981,13 @@ function frame(now: number) {
       pending.interact = pending.decoy = pending.jump = false;
       accumulator -= step;
     }
+    const saveEvent = sim.events.some(
+      (event) =>
+        event.type === "collect" ||
+        event.type === "bonus" ||
+        event.type === "portal",
+    );
+    persistAttempt(saveEvent);
     for (const e of sim.events) {
       scene.effect(e);
       if (e.type !== "win") audio.event(e, sim.player);
@@ -884,6 +1071,8 @@ async function start() {
   await sdkReady;
   platform.setLoading(true);
   saves.connect(platform.sdk?.data);
+  if (!saves.value.campaignReward && campaignCompleted(saves.value))
+    saves.change(grantCampaignReward);
   if (channel !== "standalone" && !platform.sdk?.data && !sdkArrivedLate)
     offerSaveReload(
       "CrazyGames save is unavailable. Progress in this session stays in this tab.",
@@ -976,7 +1165,13 @@ async function start() {
   mark("first-render-ready");
   platform.setLoading(false);
   running = true;
-  show(cover ? "cover" : saves.value.intro ? "home" : "play");
+  if (cover || saves.value.intro || saves.value.lastMode)
+    show(cover ? "cover" : "home");
+  else {
+    sessionStarted = true;
+    sessionId = crypto.randomUUID();
+    show("play");
+  }
   if (
     (import.meta.env.DEV || import.meta.env.MODE === "visualqa") &&
     params.has("visual-review")

@@ -593,6 +593,8 @@ test("persists the mobile sliders and starts the floating pad under the thumb", 
       .press("End");
     await page.getByRole("checkbox", { name: "Floating joystick" }).check();
     await page.reload();
+    await expect(page.locator(game)).toHaveAttribute("data-screen", "home");
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
     await playable(page);
     await expect(page.locator(game)).toHaveAttribute("data-floating", "true");
     expect(
@@ -675,6 +677,9 @@ test("floating joystick reaches nine regions and releases the controlling touch"
       );
       await page.goto("/nested/game/?metrics&visual-review");
       await playable(page);
+      await page.waitForFunction(
+        () => typeof Reflect.get(window, "giantVisualReview") === "function",
+      );
       await page.evaluate(() =>
         (
           window as unknown as { giantVisualReview: (id: string) => void }
@@ -773,6 +778,15 @@ test("floating joystick reaches nine regions and releases the controlling touch"
         id: 2,
       };
       await send("touchMove", [{ ...anchor, y: anchor.y - 38 }]);
+      await expect
+        .poll(async () =>
+          Math.abs(
+            await stick.evaluate((el) =>
+              parseFloat(el.style.getPropertyValue("--jx")),
+            ),
+          ),
+        )
+        .toBeLessThan(0.05);
       const vector = await stick.evaluate((el) =>
         el.style.getPropertyValue("--jz"),
       );

@@ -863,6 +863,9 @@ select:focus-visible {
   align-items: center;
   gap: 8px;
 }
+.panel-back-space {
+  inline-size: 46px;
+}
 .panel-top p {
   margin: 3px 0;
   font-size: 0.82rem;

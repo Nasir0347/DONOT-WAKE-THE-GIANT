@@ -1,5 +1,6 @@
 import type { Quality } from "./scene";
-import { themes, type Level } from "./levels";
+import { themes, type Level, type Mode } from "./levels";
+import { modes, readSession, saveBudget, type Session } from "./session";
 export const saveKey = "dwg-save";
 export const skins = [
   { name: "Glim", color: 0xffc13e, cost: 0 },
@@ -23,6 +24,7 @@ export const skins = [
   { name: "Moonlight", color: 0xb9cbff, cost: 410 },
   { name: "Toxic Green", color: 0xa1fa40, cost: 430 },
   { name: "Legendary Crown", color: 0xffedae, cost: 480 },
+  { name: "Royal Glim", color: 0xffbd82, cost: 0, earned: "campaign" },
 ];
 const worldMilestones = [
   "Temple Heart",
@@ -56,6 +58,7 @@ export const medalDetails: [string, string][] = [
   ["Endless Explorer", "Clear five chambers in the same Endless run."],
   ["Daily Escape", "Complete a Daily Chamber."],
   ["Rush Veteran", "Reach Giant Rush checkpoint five."],
+  ["Legendary Explorer", "Complete all 100 Story missions."],
 ];
 export const medals = medalDetails.map(([name]) => name);
 export function milestones(save: Save, level: Level, stars: number) {
@@ -104,6 +107,16 @@ export type Save = {
   daily: Record<string, number>;
   endless: RecordScore;
   rush: number;
+  lastMode?: Mode;
+  sessions: Partial<Record<Mode, Session>>;
+  activeSeconds: Record<Mode, number>;
+  replaySeconds: number;
+  replayNext: number;
+  randomLast: number;
+  campaignReward: boolean;
+  endlessRuns: number;
+  endlessBestTime: number;
+  endlessBestChamber: number;
 };
 const number = (x: unknown, max = 1e8) =>
   typeof x === "number" && Number.isFinite(x)
@@ -140,6 +153,15 @@ export function newSave(): Save {
     daily: {},
     endless: { points: 0, time: 0, distance: 0 },
     rush: 1,
+    sessions: {},
+    activeSeconds: { story: 0, endless: 0, daily: 0, rush: 0 },
+    replaySeconds: 0,
+    replayNext: 0,
+    randomLast: 0,
+    campaignReward: false,
+    endlessRuns: 0,
+    endlessBestTime: 0,
+    endlessBestChamber: 0,
   };
 }
 export function parseSave(raw: string | null): Save {
@@ -188,6 +210,26 @@ export function parseSave(raw: string | null): Save {
     distance: number(e.distance),
   };
   fresh.rush = Math.max(1, number(d.rush, 9999));
+  for (const mode of modes) {
+    const session = readSession(obj(d.sessions)[mode], mode);
+    if (session) fresh.sessions[mode] = session;
+    const value = obj(d.activeSeconds)[mode];
+    fresh.activeSeconds[mode] =
+      typeof value === "number" && Number.isFinite(value)
+        ? Math.min(1e8, Math.max(0, value))
+        : 0;
+  }
+  fresh.lastMode = modes.find((mode) => mode === d.lastMode);
+  fresh.campaignReward = d.campaignReward === true && campaignCompleted(fresh);
+  fresh.replayNext = campaignCompleted(fresh) ? number(d.replayNext, 100) : 0;
+  fresh.randomLast = campaignCompleted(fresh) ? number(d.randomLast, 100) : 0;
+  fresh.replaySeconds =
+    typeof d.replaySeconds === "number" && Number.isFinite(d.replaySeconds)
+      ? Math.max(0, Math.min(1e8, d.replaySeconds))
+      : 0;
+  fresh.endlessRuns = number(d.endlessRuns);
+  fresh.endlessBestTime = number(d.endlessBestTime);
+  fresh.endlessBestChamber = number(d.endlessBestChamber, 9999);
   fresh.settings = {
     mute: s.mute === true,
     music:
@@ -224,6 +266,7 @@ export class SaveStore {
   value: Save;
   cloud?: StoragePort;
   private cloudSnapshot: string | null = null;
+  private standaloneSnapshot: string | null = null;
   private cloudSuspended = false;
   private pending = false;
   constructor(
@@ -232,7 +275,8 @@ export class SaveStore {
     private onPendingChange: (pending: boolean) => void = () => {},
   ) {
     try {
-      this.value = parseSave(local?.getItem(saveKey) ?? null);
+      this.standaloneSnapshot = local?.getItem(saveKey) ?? null;
+      this.value = parseSave(this.standaloneSnapshot);
     } catch {
       this.value = newSave();
     }
@@ -283,6 +327,11 @@ export class SaveStore {
       return;
     }
     const raw = JSON.stringify(this.value);
+    if (new TextEncoder().encode(raw).length > saveBudget) {
+      this.setPending(true);
+      this.onCloudProblem();
+      return;
+    }
     try {
       if (this.cloud) {
         if (this.cloud.getItem(saveKey) !== this.cloudSnapshot) {
@@ -293,7 +342,16 @@ export class SaveStore {
         }
         this.cloud.setItem(saveKey, raw);
         this.cloudSnapshot = raw;
-      } else this.local?.setItem(saveKey, raw);
+      } else if (this.local) {
+        if (this.local.getItem(saveKey) !== this.standaloneSnapshot) {
+          this.cloudSuspended = true;
+          this.setPending(true);
+          this.onCloudProblem();
+          return;
+        }
+        this.local.setItem(saveKey, raw);
+        this.standaloneSnapshot = raw;
+      }
       this.setPending(false);
     } catch {
       this.setPending(true);
@@ -307,7 +365,8 @@ export class SaveStore {
   }
   purchase(index: number) {
     const skin = skins[index];
-    if (!skin) return false;
+    if (!skin || ("earned" in skin && !this.value.owned.includes(index)))
+      return false;
     if (!this.value.owned.includes(index) && this.value.coins < skin.cost)
       return false;
     this.change((s) => {
@@ -343,4 +402,21 @@ export function unlocked(save: Save) {
   let n = 1;
   while (n < 100 && save.stars[n]) n++;
   return n;
+}
+
+export function campaignCompleted(save: Save) {
+  return Array.from({ length: 100 }, (_, i) => i + 1).every((n) =>
+    Boolean(save.stars[n]),
+  );
+}
+
+export function grantCampaignReward(save: Save) {
+  if (save.campaignReward || !campaignCompleted(save)) return 0;
+  save.campaignReward = true;
+  save.coins += 500;
+  const crown = skins.length - 1;
+  if (!save.owned.includes(crown)) save.owned.push(crown);
+  if (!save.medals.includes("Legendary Explorer"))
+    save.medals.push("Legendary Explorer");
+  return 500;
 }

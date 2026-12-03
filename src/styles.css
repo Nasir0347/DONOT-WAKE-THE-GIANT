@@ -233,15 +233,14 @@ select:focus-visible {
   font-size: 0.69rem;
   line-height: 1.1;
 }
-.hud-attempt-row {
+.hud-status-row {
   grid-area: status;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   gap: 5px;
 }
-.wallet-pill,
-.attempt-panel {
+.wallet-pill {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -253,15 +252,8 @@ select:focus-visible {
   height: 14px;
   color: var(--gold);
 }
-.attempt-panel summary,
 .result-details summary {
   cursor: pointer;
-}
-.attempt-details {
-  display: grid;
-  grid-template-columns: repeat(2, max-content);
-  gap: 4px 10px;
-  padding-top: 6px;
 }
 .result-details {
   margin: 8px 0;

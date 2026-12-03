@@ -75,6 +75,8 @@ test("clears First Light through the live portal and saves the award", async ({
   );
   await page.goto("/nested/game/?metrics");
   await playable(page);
+  await expect(page.getByText("Stats", { exact: true })).toHaveCount(0);
+  await expect(page.locator(".wallet-pill")).toBeVisible();
   const route = [
     ["z", 0, "ArrowUp", -1],
     ["x", -3, "ArrowLeft", -1],
@@ -128,6 +130,10 @@ test("clears First Light through the live portal and saves the award", async ({
     page.getByRole("heading", { name: "Level Completed!" }),
   ).toBeVisible();
   await expect(page.locator(".award-list")).toContainText("First Escape");
+  const details = page.getByText("Attempt details", { exact: true });
+  await details.click();
+  await expect(page.locator(".result-details")).toContainText("Contacts");
+  await details.click();
   const resultActions = page.locator(".result-actions");
   const next = resultActions.getByRole("button", { name: "Next level" });
   for (const viewport of [

@@ -214,7 +214,7 @@ export class UI {
         <div class="noise hud-pill"><span class="noise-label">NOISE LEVEL</span><div class="meter" role="progressbar" aria-label="Chamber noise" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div><strong data-value="noise">0%</strong></div>
         <button class="icon-button mute-button" data-action="mute" aria-label="Toggle sound" aria-pressed="${save.settings.mute}">${icon(save.settings.mute ? "mute" : "sound")}</button>
         <button class="icon-button pause-button" data-action="pause" aria-label="Pause game">${icon("pause")}</button>
-      <div class="hud-attempt-row"><div class="guardian-status hud-pill" role="status">${icon("eye")}<span data-value="guardian">Guardian sleeping</span>${l.decoys ? '<span class="decoy-count" data-value="decoys"></span>' : ""}</div><div class="wallet-pill hud-pill" aria-label="Banked shards">${icon("gem")}<b data-value="wallet">${save.coins}</b><span>shards</span></div><details class="attempt-panel hud-pill"><summary>Stats</summary><div class="attempt-details"><span>Active <b data-value="attempt-time">0:00</b></span><span>Contacts <b data-value="contacts">0</b></span><span>Quiet <b data-value="quiet">—</b></span><span>Peak noise <b data-value="peak">0%</b></span><span>Gold <b data-value="bonus">0 / ${l.fork.bonus.length}</b></span></div></details></div>
+      <div class="hud-status-row"><div class="guardian-status hud-pill" role="status">${icon("eye")}<span data-value="guardian">Guardian sleeping</span>${l.decoys ? '<span class="decoy-count" data-value="decoys"></span>' : ""}</div><div class="wallet-pill hud-pill" aria-label="Banked shards">${icon("gem")}<b data-value="wallet">${save.coins}</b><span>shards</span></div></div>
       </header>
       ${!v.touch && l.n === 1 && l.mode === "story" && !save.intro ? `<aside class="opening-controls hud-pill" aria-label="Quick controls">${keyboardGuide(l)}</aside>` : ""}
       ${v.touch ? "" : `<button class="btn controls-toggle" data-action="controls" aria-keyshortcuts="H">${icon("keyboard")}Controls <kbd>H</kbd></button>`}<div class="hint hud-pill" role="status">${icon("star")}<div><strong data-value="hint-title"></strong><small data-value="hint"></small></div></div>
@@ -437,13 +437,7 @@ export class UI {
     this.set("noise", n + "%");
     this.set("guardian", "Guardian " + g.state.toLowerCase());
     this.set("count", `${s.collected} / ${l.treasures.length}`);
-    const stats = s.attemptStats();
     this.set("wallet", String(v.save.coins));
-    this.set("attempt-time", attemptTime(stats.time));
-    this.set("contacts", String(stats.collisions));
-    this.set("quiet", quietDisplay(stats.quiet));
-    this.set("peak", stats.peak + "%");
-    this.set("bonus", `${stats.optional} / ${stats.optionalTotal}`);
     this.set("decoys", s.decoys ? `· ${s.decoys} echo` : "");
     this.root.dataset.threat =
       g.state === "Chasing" || g.state === "Awake"

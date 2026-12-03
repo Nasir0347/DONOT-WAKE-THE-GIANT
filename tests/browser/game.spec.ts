@@ -76,7 +76,7 @@ test("clears First Light through the live portal and saves the award", async ({
   await page.goto("/nested/game/?metrics");
   await playable(page);
   await expect(page.getByText("Stats", { exact: true })).toHaveCount(0);
-  await expect(page.locator(".wallet-pill")).toBeVisible();
+  await expect(page.getByLabel("Banked shards", { exact: true })).toBeVisible();
   const route = [
     ["z", 0, "ArrowUp", -1],
     ["x", -3, "ArrowLeft", -1],
@@ -174,6 +174,14 @@ test("keyboard movement, collection, pause, restart and bounded render resources
   expect((await metrics(page)).elapsed).toBe(pause.elapsed);
   await page.getByRole("button", { name: "Resume", exact: true }).click();
   await expect(page.locator(game)).toHaveAttribute("data-screen", "play");
+  await page.keyboard.press("p");
+  await page.getByRole("button", { name: "Main menu", exact: true }).click();
+  await expect(page.locator(".continue-destination")).toContainText(
+    "First Light",
+  );
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.locator("[data-value=count]")).toHaveText("1 / 3");
+  expect((await metrics(page)).elapsed).toBeGreaterThanOrEqual(pause.elapsed);
   const baseline = await metrics(page);
   for (let n = 0; n < 5; n++) {
     await page.keyboard.press("r");
@@ -441,8 +449,12 @@ test("selects a real mission and keeps locked worlds previewable", async ({
   await expect(page.getByRole("heading", { name: "Adventure" })).toBeVisible();
   await expect(page.locator(".mission-tile")).toHaveCount(10);
   await expect(page.locator(".world-preview")).toContainText("3/10 cleared");
+  await expect(page.locator(".world-preview")).toContainText("8/30 stars");
   await page.getByRole("button", { name: "World 2", exact: true }).click();
   await expect(page.locator(".world-preview")).toContainText("Crystal Caverns");
+  await expect(page.locator(".world-preview")).toContainText(
+    "Clear Level 10 to unlock",
+  );
   await expect(page.locator(".mission-tile:disabled")).toHaveCount(10);
   await expect(
     page.getByRole("button", { name: "Continue", exact: true }),
@@ -459,6 +471,7 @@ test("selects a real mission and keeps locked worlds previewable", async ({
     .toBe(255);
   await page.getByRole("button", { name: "World 1", exact: true }).click();
   await page.getByRole("button", { name: /^Level 2,/ }).click();
+  await expect(page.locator(".adventure-footer p")).toContainText("Level 2");
   await expect(page.getByRole("button", { name: /^Level 2,/ })).toHaveAttribute(
     "aria-pressed",
     "true",

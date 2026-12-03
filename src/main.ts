@@ -27,7 +27,14 @@ import {
   Simulation,
   type Input,
 } from "./simulation";
-import { icon, modeInfo, UI, type Screen, type View } from "./ui";
+import {
+  icon,
+  missionSelection,
+  modeInfo,
+  UI,
+  type Screen,
+  type View,
+} from "./ui";
 import "./styles.css";
 
 import { RetryHints } from "./retry-hints";
@@ -152,6 +159,7 @@ let joy:
 let move = { x: 0, z: 0 };
 const step = 1 / 60;
 let resumeTo: Level | undefined;
+let adventureBack: Screen = "home";
 let lastInterruption = -Infinity;
 let qualityApplied: Settings["quality"] | undefined;
 const view = (): View => ({
@@ -160,6 +168,7 @@ const view = (): View => ({
   screen,
   world: selectedWorld,
   mission: selectedMission,
+  resumeTo,
   previewSkin,
   result,
   retryHint,
@@ -229,13 +238,17 @@ function drawUI() {
   previewCanvas = ui.root.querySelector("canvas[data-scene-preview]");
   previewAge = 1;
 }
-function show(next: Screen) {
+function show(next: Screen, focusAction?: string) {
   if (next === "shop") previewSkin = saves.value.skin;
   screen = next;
   resetInput();
   platform.play(next === "play");
   drawUI();
   if (next === "play" && !touch) gameRoot.focus({ preventScroll: true });
+  if (focusAction)
+    ui.root
+      .querySelector<HTMLElement>(`[data-action="${focusAction}"]`)
+      ?.focus({ preventScroll: true });
   if (next === "win" || next === "final") {
     const x = scene.aspect < 0.95 ? -0.33 : -2.42;
     scene.effect({ type: "win", p: { x, z: 2.65 } });
@@ -252,6 +265,7 @@ function settings() {
   }
 }
 function load(level: Level, resetRun = true) {
+  resumeTo = undefined;
   if (resetRun) totals = { points: 0, time: 0, distance: 0 };
   sim = new Simulation(level);
   result = undefined;
@@ -381,8 +395,10 @@ async function action(value: string) {
     return;
   }
   if (value === "continue") {
-    load(resumeTo ?? campaign[unlocked(saves.value) - 1]);
-    resumeTo = undefined;
+    if (resumeTo === sim.level) {
+      resumeTo = undefined;
+      show("play");
+    } else load(campaign[unlocked(saves.value) - 1]);
     return;
   }
   if (value === "resume") {
@@ -402,7 +418,7 @@ async function action(value: string) {
     return;
   }
   if (value === "close-controls") {
-    show(controlsBack);
+    show(controlsBack, "controls");
     return;
   }
   if (value === "settings") {
@@ -411,7 +427,7 @@ async function action(value: string) {
     return;
   }
   if (value === "return") {
-    show(back);
+    show(back, "settings");
     return;
   }
   if (value === "home") {
@@ -419,7 +435,12 @@ async function action(value: string) {
     show("home");
     return;
   }
+  if (value === "adventure-back") {
+    show(adventureBack, "worlds");
+    return;
+  }
   if (value === "worlds") {
+    adventureBack = screen === "pause" ? "pause" : "home";
     selectedMission = unlocked(saves.value);
     selectedWorld = Math.floor((selectedMission - 1) / 10);
     show("worlds");
@@ -452,7 +473,10 @@ async function action(value: string) {
       saves.change((s) => {
         s.coins += 15;
       });
-      if (result) result.coins += 15;
+      if (result) {
+        result.walletAfter = saves.value.coins;
+        result.coins = result.walletAfter - result.walletBefore;
+      }
     }
     drawUI();
     return;
@@ -501,6 +525,7 @@ async function action(value: string) {
     ui.root.querySelector<HTMLButtonElement>(
       '[data-action="mission-play"]',
     )!.disabled = false;
+    ui.set("mission-selection", missionSelection(n, saves.value.coins));
   }
   if (prefix === "mode" && Object.hasOwn(modeInfo, id)) chooseMode(id as Mode);
   if (prefix === "preview" && skins[n] && screen === "shop") {

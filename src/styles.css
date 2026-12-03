@@ -83,6 +83,7 @@ button:disabled {
   cursor: default;
 }
 button:focus-visible,
+summary:focus-visible,
 input:focus-visible,
 select:focus-visible {
   outline: 3px solid var(--cyan);

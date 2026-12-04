@@ -1,6 +1,6 @@
 {
-  "kind": "standalone",
-  "sourceCommit": "32127f8e666f85ddad12d4dfa2b1d03a770c2e3c",
-  "bundle": "assets/index-CCUqul-Z.js",
-  "release": "1.2.0"
+    "sourceCommit":  "e83107ae84c6312e350c1eb0f34f9684dc99eef3",
+    "bundle":  "assets/index-n-NY5RY-.js",
+    "release":  "1.2.1",
+    "kind":  "standalone"
 }

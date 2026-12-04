@@ -282,9 +282,10 @@ export class GameScene {
     this.resize();
   }
   resize() {
-    const width = Math.max(1, this.mount.clientWidth);
-    const height = Math.max(1, this.mount.clientHeight);
-    if (width === this.width && height === this.height) return;
+    const width = this.mount.clientWidth;
+    const height = this.mount.clientHeight;
+    if (!width || !height || (width === this.width && height === this.height))
+      return;
     this.width = width;
     this.height = height;
     this.aspect = this.width / this.height;

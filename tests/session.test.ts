@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { campaign, createLevel, dailySeed, type Mode } from "../src/levels";
+import {
+  campaign,
+  createLevel,
+  dailyCountdown,
+  dailySeed,
+  type Mode,
+} from "../src/levels";
 import {
   campaignCompleted,
   grantCampaignReward,
@@ -7,6 +13,8 @@ import {
   parseSave,
   SaveStore,
   saveKey,
+  settleDailyAttempt,
+  trackDailyAttempt,
 } from "../src/save";
 import { modes, resumeSession, saveBudget, type Session } from "../src/session";
 import { idle, Simulation } from "../src/simulation";
@@ -126,5 +134,59 @@ describe("independent versioned sessions", () => {
     expect(roundTrip.coins).toBe(590);
     const malformed = parseSave('{"version":1,"stars":{"100":3}}');
     expect(grantCampaignReward(malformed)).toBe(0);
+  });
+});
+
+describe("Daily Chamber activity and first-clear rewards", () => {
+  const day = 20261210;
+  const tomorrow = 20261211;
+
+  it("retains legacy clears without inventing activity or awarding twice", () => {
+    const save = parseSave(
+      JSON.stringify({ version: 1, daily: { [day]: 0 }, coins: 90 }),
+    );
+    expect(save.dailyStats[day]).toBeUndefined();
+    settleDailyAttempt(save, day, "replay", true, 42, 20);
+    expect(save.daily[day]).toBe(42);
+    expect(save.coins).toBe(90);
+    expect(save.dailyStats[day]).toMatchObject({ attempts: 1, completed: 1 });
+  });
+
+  it("round-trips checkpoints and keeps replays, losses and another day separate", () => {
+    let save = newSave();
+    trackDailyAttempt(save, day, "first", 1.5);
+    save = parseSave(JSON.stringify(save));
+    trackDailyAttempt(save, day, "first", 0.8);
+    settleDailyAttempt(save, day, "first", false, 0, 0);
+    settleDailyAttempt(save, day, "first", false, 0, 0);
+    trackDailyAttempt(save, day, "second", 8);
+    settleDailyAttempt(save, day, "second", true, 100, 35);
+    save = parseSave(JSON.stringify(save));
+    settleDailyAttempt(save, day, "second", true, 100, 35);
+    settleDailyAttempt(save, day, "third", true, 125, 40);
+    expect(save.dailyStats[day]).toMatchObject({
+      attempts: 3,
+      completed: 2,
+      failed: 1,
+    });
+    expect(save.dailyStats[day].seconds).toBeCloseTo(10.3);
+    expect(save.daily[day]).toBe(125);
+    expect(save.coins).toBe(35);
+    settleDailyAttempt(save, tomorrow, "new-day", true, 75, 20);
+    expect(save.dailyStats[tomorrow]).toMatchObject({
+      attempts: 1,
+      completed: 1,
+      failed: 0,
+    });
+    expect(save.coins).toBe(55);
+  });
+
+  it("switches challenges exactly at UTC midnight regardless of the local offset", () => {
+    const lastSecond = new Date("2026-12-11T04:59:59.900+05:00");
+    const midnight = new Date("2026-12-11T05:00:00.000+05:00");
+    expect(dailySeed(lastSecond)).toBe(day);
+    expect(dailyCountdown(lastSecond)).toBe("00:00:01");
+    expect(dailySeed(midnight)).toBe(tomorrow);
+    expect(dailyCountdown(midnight)).toBe("24:00:00");
   });
 });

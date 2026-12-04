@@ -1,6 +1,7 @@
 import { bindings, movementLabels } from "./controls";
 import {
   campaign,
+  dailyCountdown,
   dailySeed,
   distance,
   hazardState,
@@ -145,6 +146,8 @@ export type View = {
   reward: boolean;
   ad: boolean;
   touch: boolean;
+  touchInput: boolean;
+  platformMuted: boolean;
 };
 const worldColor = (i: number) =>
   "#" + themes[i][3].toString(16).padStart(6, "0");
@@ -274,17 +277,27 @@ export class UI {
       this.root.innerHTML = `<div class="cover cover-${variant}">${variant === 3 ? "" : logo(true)}</div>`;
       return;
     }
+    this.root.dataset.input = v.touchInput ? "touch" : "keyboard";
     if (screen === "play") {
+      const modeHeading =
+        l.mode === "story"
+          ? "Level " + l.n
+          : l.mode === "daily"
+            ? "Daily Challenge"
+            : l.mode === "rush"
+              ? "Rush checkpoint " + l.n
+              : "Endless chamber " + l.n;
       this.root.innerHTML = `<header class="game-hud">
-        <div class="level-pill hud-pill"><div class="level-number">${l.mode === "story" ? "Level " + l.n : modeInfo[l.mode].title + " " + l.n}</div><h1 data-value="mission">${l.name}</h1><small class="hud-world">World ${l.world + 1} · ${themes[l.world][0]}</small></div>
-        <div class="crystal-pill hud-pill" aria-label="Crystals">${icon("gem")}<strong data-value="count">0 / ${l.treasures.length}</strong></div>
+        <div class="level-pill hud-pill"><div class="level-number">${modeHeading}</div><h1 data-value="mission">${l.mode === "story" ? l.name : themes[l.world][0]}</h1>${l.mode === "story" ? `<small class="hud-world">World ${l.world + 1} · ${themes[l.world][0]}</small>` : ""}</div>
+        <div class="crystal-pill hud-pill" aria-label="Required blue crystals">${icon("gem")}<strong data-value="count">0 / ${l.treasures.length}</strong></div>
         <div class="noise hud-pill"><span class="noise-label">NOISE LEVEL</span><div class="meter" role="progressbar" aria-label="Chamber noise" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div><strong data-value="noise">0%</strong></div>
-        <button class="icon-button mute-button" data-action="mute" aria-label="Toggle sound" aria-pressed="${save.settings.mute}">${icon(save.settings.mute ? "mute" : "sound")}</button>
+        <button class="icon-button help-button" data-action="controls" aria-label="Controls" aria-keyshortcuts="H">${icon("info")}<kbd aria-hidden="true">H</kbd></button>
+        <button class="icon-button mute-button" data-action="mute" aria-label="Toggle sound"></button>
         <button class="icon-button pause-button" data-action="pause" aria-label="Pause game">${icon("pause")}</button>
-      <div class="hud-status-row"><div class="guardian-status hud-pill" role="status">${icon("eye")}<span data-value="guardian">Guardian sleeping</span>${l.decoys ? '<span class="decoy-count" data-value="decoys"></span>' : ""}</div><div class="wallet-pill hud-pill" aria-label="Banked shards">${icon("gem")}<b data-value="wallet">${save.coins}</b><span>shards</span></div><div class="wallet-pill bonus-progress hud-pill" aria-label="Optional gold crystals">${icon("star")}<b data-value="gold-progress">0 / ${l.fork.bonus.length}</b><span>gold</span></div></div>
+      <div class="hud-status-row"><div class="guardian-status hud-pill" role="status">${icon("eye")}<span data-value="guardian">Guardian sleeping</span></div>${l.decoys ? `<div class="echo-count hud-pill" title="Echo decoys · Q on keyboard">${icon("sound")}<b data-value="decoys">${l.decoys}</b><span class="sr-only"> echo decoys remaining</span></div>` : ""}<div class="wallet-pill hud-pill" aria-label="Banked shards">${icon("gem")}<b data-value="wallet">${save.coins}</b><span>shards</span></div><div class="wallet-pill bonus-progress hud-pill" aria-label="Optional gold crystals">${icon("star")}<b data-value="gold-progress">0 / ${l.fork.bonus.length}</b><span>gold</span></div></div>
       </header>
       ${!v.touch && l.n === 1 && l.mode === "story" && !save.intro ? `<aside class="opening-controls hud-pill" aria-label="Quick controls">${keyboardGuide(l)}</aside>` : ""}
-      ${v.touch ? "" : `<button class="btn controls-toggle" data-action="controls" aria-keyshortcuts="H">${icon("keyboard")}Controls <kbd>H</kbd></button>`}<div class="hint hud-pill" role="status">${icon("star")}<div><strong data-value="hint-title"></strong><small data-value="hint"></small></div></div>
+      <div class="hint hud-pill">${icon("star")}<div><strong data-value="hint-title"></strong><small data-value="hint"></small></div></div>
       ${
         v.touch
           ? `<div class="touch"><div class="stick-zone"><div class="joystick" aria-label="Movement joystick"><i>▲</i><b>◀</b><span></span><b>▶</b><i>▼</i></div></div><div class="touch-actions">
@@ -295,6 +308,7 @@ export class UI {
       </div></div>`
           : ""
       }<div class="toast" aria-live="polite"></div>`;
+      this.updateSound(save.settings.mute, v.platformMuted);
       this.tick(v);
       return;
     }
@@ -350,7 +364,7 @@ export class UI {
       contents = wrap(
         "How to play",
         l.name,
-        `<p class="lead">Collect every blue crystal, then walk through the glowing arch.</p><div class="controls-reference">${v.touch ? `<p><strong>Drag the joystick</strong> to move. Hold <strong>Run</strong> to sprint and release it to walk. Tap <strong>Jump</strong>, <strong>Hide</strong>, <strong>Push</strong> or <strong>Echo</strong> when available. Use <strong>Pause</strong> to adjust the joystick or restart.</p>` : keyboardGuide(l, true)}</div><p>Teal markers lead to cover. The risky shortcut has optional golden crystals worth ${goldCrystalShards} shards each if you escape.</p><div class="menu-actions">${btn("close-controls", "Close controls", "primary")}</div>`,
+        `<p class="lead">Collect every blue crystal, then walk through the glowing arch.</p><div class="controls-reference">${v.touchInput ? `<p><strong>Drag the joystick</strong> to move. Hold <strong>Run</strong> to sprint and release it to walk. Tap <strong>Jump</strong>, <strong>Hide</strong>, <strong>Push</strong> or <strong>Echo</strong> when available. Use <strong>Pause</strong> to adjust the joystick or restart.</p><details><summary>Keyboard controls</summary>${keyboardGuide(l, true)}</details>` : keyboardGuide(l, true) + (v.touch ? "<details><summary>Touch controls</summary><p>Drag the joystick to move and hold Run to sprint. Use the action buttons when they appear.</p></details>" : "")}</div><p>Teal markers lead to cover. The risky shortcut has optional golden crystals worth ${goldCrystalShards} shards each if you escape.</p><div class="menu-actions">${btn("close-controls", "Close controls", "primary")}</div>`,
         "close-controls",
       );
     if (screen === "worlds" || screen === "levels") {
@@ -395,12 +409,37 @@ export class UI {
         campaignSummary(save) + endgameActions(save),
       );
     if (screen === "daily") {
-      const seed = dailySeed();
+      const now = new Date();
+      const seed = dailySeed(now);
+      const best = save.daily[seed];
+      const stats = save.dailyStats[seed];
+      const action = activeSession(save, "daily")
+        ? "Resume challenge"
+        : best === undefined
+          ? "Enter chamber"
+          : "Replay Daily Challenge";
       contents = wrap(
         "Daily Chamber",
-        "DAILY PUZZLE",
-        `<p class="lead">UTC ${String(seed).replace(/^(....)(..)(..)$/, "$1-$2-$3")}</p><p>${themes[seed % 10][0]} · ${save.daily[seed] !== undefined ? `Completed · Best ${save.daily[seed]} points` : "Unfinished"}</p><p>Next challenge at 00:00 UTC${save.sessions.daily && !activeSession(save, "daily") ? " · Previous session expired" : ""}</p><div class="menu-actions">${btn("daily-play", "Enter chamber", "primary")}</div>`,
+        themes[seed % 10][0],
+        `<div class="daily-overview">
+          <div class="daily-clock">
+            <time datetime="${now.toISOString().slice(0, 10)}">${now.toISOString().slice(0, 10)} UTC</time>
+            <span>Next challenge in</span>
+            <strong data-daily-seed="${seed}">${dailyCountdown(now)}</strong>
+          </div>
+          <dl class="daily-stats" aria-label="Today's tracked activity">
+            <div><dt>Attempts</dt><dd data-daily-stat="attempts">${stats?.attempts ?? 0}</dd></div>
+            <div><dt>Completions</dt><dd data-daily-stat="completed">${stats?.completed ?? 0}</dd></div>
+            <div><dt>Failures</dt><dd data-daily-stat="failed">${stats?.failed ?? 0}</dd></div>
+            <div><dt>Active playtime</dt><dd data-daily-stat="time">${attemptTime(stats?.seconds ?? 0)}</dd></div>
+            <div><dt>Best clear score</dt><dd data-daily-stat="best">${best === undefined ? "—" : best + " pts"}</dd></div>
+            <div><dt>First-clear reward</dt><dd data-daily-stat="reward">${best === undefined ? "Available" : "Claimed"}</dd></div>
+          </dl>
+        </div>
+        ${best !== undefined && !stats?.completed ? '<p class="daily-note">Your earlier clear is saved. Only newly tracked attempts appear in the activity totals.</p>' : ""}
+        <div class="menu-actions">${btn("daily-play", action, "primary")}</div>`,
         "modes",
+        "daily-panel",
       );
     }
     if (screen === "settings") {
@@ -517,6 +556,29 @@ export class UI {
       ) ?? this.root.querySelector<HTMLElement>("button:not([disabled])");
     focus?.focus({ preventScroll: true });
   }
+  updateSound(muted: boolean, platformMuted: boolean) {
+    const button = this.root.querySelector('[data-action="mute"]');
+    if (!button) return;
+    const silent = muted || platformMuted;
+    button.setAttribute("aria-pressed", String(silent));
+    button.setAttribute(
+      "aria-description",
+      platformMuted
+        ? "Sound is muted by the platform."
+        : silent
+          ? "Sound is off."
+          : "Sound is on.",
+    );
+    button.innerHTML = icon(silent ? "mute" : "sound");
+  }
+  updateDailyClock(now: Date) {
+    const clock = this.root.querySelector<HTMLElement>("[data-daily-seed]");
+    if (!clock || clock.dataset.dailySeed !== String(dailySeed(now)))
+      return false;
+    const remaining = dailyCountdown(now);
+    if (clock.textContent !== remaining) clock.textContent = remaining;
+    return true;
+  }
   set(name: string, text: string) {
     if (this.last.get(name) === text) return;
     this.last.set(name, text);
@@ -536,6 +598,12 @@ export class UI {
       meter.style.setProperty("--noise", n + "%");
       meter.dataset.zone = n >= 75 ? "critical" : n >= 25 ? "warning" : "quiet";
       meter.setAttribute("aria-valuenow", String(n));
+      meter.setAttribute(
+        "aria-valuetext",
+        n +
+          "%, " +
+          (n >= 75 ? "high noise" : n >= 25 ? "elevated noise" : "quiet"),
+      );
       this.root.querySelector(".noise")?.classList.toggle("hot", n >= 55);
     }
     const g =
@@ -547,7 +615,10 @@ export class UI {
     this.set("count", `${s.collected} / ${l.treasures.length}`);
     this.set("wallet", String(v.save.coins));
     this.set("gold-progress", `${s.bonusCollected} / ${l.fork.bonus.length}`);
-    this.set("decoys", s.decoys ? `· ${s.decoys} echo` : "");
+    this.set("decoys", String(s.decoys));
+    const crystals = this.root.querySelector(".crystal-pill");
+    if (crystals && crystals.classList.contains("goal-met") !== s.portal)
+      crystals.classList.toggle("goal-met", s.portal);
     this.root.dataset.threat =
       g.state === "Chasing" || g.state === "Awake"
         ? "chase"
@@ -586,8 +657,11 @@ export class UI {
     const phase =
       surface && isDanger(surface.kind) ? hazardState(surface, s.time) : null;
     const remaining = l.treasures.length - s.collected;
-    let title = `Collect ${remaining} more ${remaining === 1 ? "crystal" : "crystals"}`,
-      hint = v.touch
+    let title =
+        remaining === 1
+          ? "Collect the final blue crystal"
+          : `Collect ${remaining} more blue crystals`,
+      hint = v.touchInput
         ? "Release Run to move quietly."
         : "Walk to keep noise low. Hold C to sneak.";
     if (s.hidden) {
@@ -597,28 +671,29 @@ export class UI {
       title = phase === "active" ? "Trap active" : "Trap about to activate";
       hint = surfaceHelp[surface.kind];
     } else if (g.state === "Chasing" || g.state === "Awake") {
-      title = "The giant is awake";
+      title =
+        g.state === "Chasing" ? "Escape the guardian" : "The giant is awake";
       hint = hide
-        ? v.touch
+        ? v.touchInput
           ? "Tap Hide in the lit alcove."
           : "Press E to hide in the lit alcove."
         : "Break its line of sight or hide in an alcove.";
     } else if (l.n === 1 && l.mode === "story" && !s.collected) {
       title = "Move toward the first crystal";
-      hint = v.touch
+      hint = v.touchInput
         ? "Drag the joystick. Blue crystals open the gate."
         : "Use WASD or the arrow keys. Blue crystals open the gate.";
     } else if (s.portal) {
-      title = "The portal is open";
-      hint = "Walk through the glowing arch to escape.";
+      title = "Exit unlocked";
+      hint = "Cross the glowing arch to escape.";
     } else if (hide) {
       title = "A safe alcove";
-      hint = v.touch
+      hint = v.touchInput
         ? "Tap Hide in the lit alcove."
         : "Press E to hide or leave.";
     } else if (push) {
       title = "Move the wooden crate";
-      hint = v.touch
+      hint = v.touchInput
         ? "Tap Push to move the crate."
         : "Press E to push. Moving a crate makes noise.";
     } else if (g.state === "Partially awake") {
@@ -631,11 +706,12 @@ export class UI {
       g.state === "Searching" ||
       g.cueUntil > s.time
     ) {
-      title = "It heard something";
+      title =
+        g.state === "Searching" ? "Guardian searching" : "It heard something";
       hint = "Stay out of sight. Look for a lit hiding alcove.";
     } else if (l.n === 1 && s.collected === 1 && !s.broken.size) {
       title = "Watch your step";
-      hint = v.touch
+      hint = v.touchInput
         ? "Release Run before crossing the glass."
         : "The glass is noisy. Hold C to sneak across.";
     } else if (l.mode === "story" && s.time < 5 && l.n >= 2 && l.n <= 4) {
@@ -646,7 +722,7 @@ export class UI {
         ],
         [
           "Glass alerts the giant",
-          v.touch
+          v.touchInput
             ? "Release Run before crossing glass."
             : "Hold C to sneak across glass.",
         ],
@@ -668,7 +744,7 @@ export class UI {
           : worldFeature[l.world].tip;
     } else if (l.decoys && s.decoys === l.decoys && s.time < 11) {
       title = "Draw the guardian away";
-      hint = v.touch
+      hint = v.touchInput
         ? "Tap Echo to sound the distant stone."
         : "Press Q to sound the distant echo stone.";
     } else if (!s.portal && distance(l.exit, s.player) < 1.25) {

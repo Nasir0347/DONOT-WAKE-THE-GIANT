@@ -248,6 +248,15 @@ export function installVisualReview(hooks: Hooks) {
             sim.update(1 / 60, idle);
           break;
         }
+        case "daily-clear":
+        case "daily-fail": {
+          const sim = hooks.current();
+          if (sim.level.mode !== "daily")
+            throw Error("Expected an active Daily Chamber");
+          if (view === "daily-clear") guideThroughChamber(sim);
+          else sim.fail("The guardian caught Glim.");
+          break;
+        }
         case "win":
         case "final": {
           hooks.load(campaign[view === "final" ? 99 : 0]);

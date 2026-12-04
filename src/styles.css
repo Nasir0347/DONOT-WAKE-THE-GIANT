@@ -204,8 +204,8 @@ select:focus-visible {
   display: grid;
   grid-template-columns:
     minmax(114px, max-content) max-content minmax(124px, 330px)
-    1fr max-content max-content;
-  grid-template-areas: "level crystals noise . mute pause" "status status status . . .";
+    1fr max-content max-content max-content;
+  grid-template-areas: "level crystals noise . help mute pause" "status status status . . . .";
   row-gap: 5px;
   gap: 9px;
   align-items: start;
@@ -372,23 +372,6 @@ select:focus-visible {
 .opening-controls .keyboard-guide {
   font-size: 0.78rem;
 }
-.controls-toggle {
-  position: absolute;
-  bottom: var(--safe-bottom);
-  left: var(--safe-left);
-  min-height: 40px;
-  padding-inline: 13px;
-  font-size: 0.79rem;
-}
-.controls-toggle kbd {
-  border: 1px solid #d6c6ff;
-  border-radius: 4px;
-  padding: 1px 4px;
-  font: inherit;
-}
-#interface[data-touch="true"] .controls-toggle {
-  display: none;
-}
 .movement-diagrams {
   display: flex;
   justify-content: center;
@@ -526,7 +509,7 @@ select:focus-visible {
   touch-action: none;
 }
 #interface[data-screen="play"][data-touch="true"][data-floating="true"]
-  :is(.hud-pill, .toast.show) {
+  .hud-pill {
   pointer-events: auto;
 }
 #interface[data-floating="true"] .joystick {
@@ -1391,8 +1374,10 @@ button.world-card:hover:not(:disabled) {
     min-height: 43px;
   }
   .game-hud {
-    grid-template-columns: minmax(0, 1fr) max-content max-content max-content;
-    grid-template-areas: "level crystals mute pause" "noise noise noise noise" "status status status status";
+    grid-template-columns:
+      minmax(0, 1fr)
+      max-content max-content max-content max-content;
+    grid-template-areas: "level crystals help mute pause" "noise noise noise noise noise" "status status status status status";
     gap: 5px;
   }
   .level-pill {
@@ -1858,7 +1843,7 @@ button.world-card:hover:not(:disabled) {
     grid-template-columns:
       minmax(60px, max-content) max-content minmax(65px, 1fr)
       max-content max-content max-content;
-    grid-template-areas: "level crystals noise status mute pause";
+    grid-template-areas: "level crystals noise status help mute pause";
     align-items: center;
     gap: var(--compact-gap);
   }
@@ -2082,7 +2067,7 @@ button.world-card:hover:not(:disabled) {
     grid-template-columns:
       minmax(86px, max-content) max-content minmax(70px, 1fr)
       max-content max-content;
-    grid-template-areas: "level crystals noise mute pause" "status status status . .";
+    grid-template-areas: "level crystals noise help mute pause" "status status status . . .";
   }
   .hud-status-row {
     grid-auto-flow: column;
@@ -2090,5 +2075,168 @@ button.world-card:hover:not(:disabled) {
   }
   .hero {
     max-height: calc(100% - 44px);
+  }
+}
+
+.daily-overview {
+  display: grid;
+  gap: 10px;
+}
+.daily-clock,
+.daily-stats > div {
+  border: 1px solid #8872bc85;
+  border-radius: 12px;
+  background: #201940;
+}
+.daily-clock {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 4px;
+  padding: 9px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.daily-clock time {
+  font-size: 0.75rem;
+}
+.daily-clock strong {
+  color: var(--gold);
+  font: 900 1.45rem/1.15 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+.daily-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+}
+.daily-stats > div {
+  padding: 7px 4px;
+}
+.daily-stats dt {
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.2;
+}
+.daily-stats dd {
+  margin: 4px 0 0;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 800;
+}
+.daily-panel .daily-note {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .daily-overview {
+    grid-template-columns: minmax(124px, 1fr) minmax(0, 3fr);
+  }
+}
+
+.viewport-notice {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  padding: 6px;
+  text-align: center;
+  background: #11142a;
+  color: var(--text);
+  font:
+    0.78rem/1.25 system-ui,
+    sans-serif;
+}
+.viewport-notice[hidden] {
+  display: none;
+}
+.viewport-notice strong {
+  color: var(--gold);
+  font-size: 0.92rem;
+}
+.help-button {
+  grid-area: help;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+.help-button kbd {
+  font:
+    800 0.68rem system-ui,
+    sans-serif;
+}
+#interface[data-input="touch"] .help-button kbd {
+  display: none;
+}
+.game-hud .crystal-pill.goal-met {
+  border-color: #85e6c4;
+}
+.echo-count {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  color: var(--cyan);
+  font-size: 0.72rem;
+}
+.echo-count svg {
+  width: 14px;
+  height: 14px;
+}
+.toast {
+  pointer-events: none;
+  max-inline-size: calc(100% - var(--safe-left) - var(--safe-right));
+  text-align: center;
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .echo-count {
+    padding: 3px 4px;
+    gap: 3px;
+  }
+  .echo-count svg {
+    width: 12px;
+    height: 12px;
+  }
+}
+
+@media (orientation: portrait) and (max-width: 360px) {
+  .level-number {
+    font-size: 0.84rem;
+    overflow-wrap: anywhere;
+  }
+  .game-hud .icon-button {
+    gap: 0;
+  }
+  .game-hud .icon-button svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+@media (orientation: portrait) and (max-width: 380px) {
+  #interface[data-touch="true"] .game-hud {
+    grid-template-columns: max-content minmax(0, 1fr) repeat(3, max-content);
+    grid-template-areas: "level level help mute pause" "crystals noise noise noise noise" "status status status status status";
+  }
+  .game-hud .hud-status-row {
+    gap: 4px;
+  }
+  .game-hud :is(.guardian-status, .wallet-pill, .echo-count) {
+    padding-inline: 4px;
+    font-size: 0.67rem;
+  }
+}
+@media (orientation: portrait) and (max-width: 900px) {
+  #interface[data-touch="true"] .toast {
+    bottom: calc(var(--safe-bottom) + var(--touch-footprint) + 70px);
+  }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  #interface[data-touch="true"] .toast {
+    bottom: calc(var(--safe-bottom) + 50px);
   }
 }

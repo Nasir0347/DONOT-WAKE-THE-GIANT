@@ -15,6 +15,8 @@ import {
   grantCampaignReward,
   joystickPreference,
   milestones,
+  settleDailyAttempt,
+  trackDailyAttempt,
   skins,
   unlocked,
   type Settings,
@@ -35,14 +37,7 @@ import {
   Simulation,
   type Input,
 } from "./simulation";
-import {
-  icon,
-  missionSelection,
-  modeInfo,
-  UI,
-  type Screen,
-  type View,
-} from "./ui";
+import { missionSelection, modeInfo, UI, type Screen, type View } from "./ui";
 import "./styles.css";
 
 import { RetryHints } from "./retry-hints";
@@ -58,6 +53,7 @@ const platform = new Platform(channel);
 const ui = new UI(document.querySelector<HTMLElement>("#interface")!);
 const mount = document.querySelector<HTMLElement>("#scene")!;
 const gameRoot = document.querySelector<HTMLElement>("#game")!;
+const viewportNotice = document.querySelector<HTMLElement>("#viewport-notice")!;
 let local: StoragePort | undefined;
 if (channel === "standalone") {
   try {
@@ -140,8 +136,15 @@ let focusLost = document.hidden;
 let running = false;
 const coarsePointer = matchMedia("(any-pointer: coarse)");
 let platformTouch = false;
-const useTouchControls = () => platformTouch || coarsePointer.matches;
+let sawTouch = false;
+const useTouchControls = () =>
+  platformTouch ||
+  coarsePointer.matches ||
+  navigator.maxTouchPoints > 0 ||
+  sawTouch;
 let touch = useTouchControls();
+let touchInput = touch;
+let viewportBlocked = false;
 let raf = 0;
 let last = 0;
 let accumulator = 0;
@@ -186,6 +189,8 @@ const view = (): View => ({
   reward: rewardAvailable(),
   ad,
   touch,
+  touchInput,
+  platformMuted: audio.platformMute,
 });
 function rewardAvailable() {
   const level = sim.level;
@@ -251,11 +256,18 @@ function drawUI() {
   previewCanvas = ui.root.querySelector("canvas[data-scene-preview]");
   previewAge = 1;
 }
+let dailyClock: number | undefined;
+function refreshDailyClock() {
+  if (screen === "daily" && !ui.updateDailyClock(new Date())) drawUI();
+}
 function show(next: Screen, focusAction?: string) {
+  if (dailyClock !== undefined) window.clearInterval(dailyClock);
+  dailyClock =
+    next === "daily" ? window.setInterval(refreshDailyClock, 1000) : undefined;
   if (next === "shop") previewSkin = saves.value.skin;
   screen = next;
   resetInput();
-  platform.play(next === "play");
+  platform.play(next === "play" && !viewportBlocked);
   drawUI();
   if (next === "play" && !touch) gameRoot.focus({ preventScroll: true });
   if (focusAction)
@@ -280,6 +292,8 @@ function settings() {
 function trackTime(save: typeof saves.value) {
   const delta = Math.max(0, sim.time - trackedThrough);
   save.activeSeconds[sim.level.mode] += delta;
+  if (sim.level.mode === "daily")
+    trackDailyAttempt(save, sim.level.seed, sessionId, delta);
   if (activity === "replay") save.replaySeconds += delta;
   trackedThrough = sim.time;
 }
@@ -289,7 +303,9 @@ function persistAttempt(force = false) {
   if (!force && sim.time - trackedThrough < snapshotInterval) return;
   if (
     sim.time === trackedThrough &&
-    saves.value.sessions[sim.level.mode]?.id === sessionId
+    saves.value.sessions[sim.level.mode]?.id === sessionId &&
+    (sim.level.mode !== "daily" ||
+      saves.value.dailyStats[sim.level.seed]?.attemptId === sessionId)
   )
     return;
   const { mode, n, seed } = sim.level;
@@ -379,8 +395,12 @@ function randomMission() {
 function unlockAudio() {
   audio.unlock();
 }
-function chooseMode(mode: Mode) {
+function chooseMode(mode: Mode, fromContinue = false) {
   if (unlocked(saves.value) < modeInfo[mode].unlock) return;
+  if (mode === "daily" && !fromContinue) {
+    show("daily");
+    return;
+  }
   if (resumeMode(mode)) return;
   if (mode === "story") {
     if (campaignCompleted(saves.value)) {
@@ -416,6 +436,8 @@ function finish() {
     trackTime(s);
     if (s.sessions[l.mode]?.id === sessionId) delete s.sessions[l.mode];
     s.lastMode = l.mode;
+    if (l.mode === "daily")
+      settleDailyAttempt(s, l.seed, sessionId, won, stats.points, stats.coins);
     if (l.mode === "endless") {
       s.endlessBestTime = Math.max(s.endlessBestTime, Math.floor(lastRun.time));
       s.endlessBestChamber = Math.max(s.endlessBestChamber, l.n);
@@ -427,15 +449,12 @@ function finish() {
         if (l.n === 1) s.intro = true;
         grantCampaignReward(s);
         if (activity === "replay") s.replayNext = l.n < 100 ? l.n + 1 : 0;
-      } else if (l.mode === "daily") {
-        if (!s.daily[l.seed]) s.coins += stats.coins;
-        s.daily[l.seed] = Math.max(stats.points, s.daily[l.seed] ?? 0);
       } else if (l.mode === "rush") {
         if (l.n >= s.rush) {
           s.coins += stats.coins;
           s.rush = l.n + 1;
         }
-      } else {
+      } else if (l.mode === "endless") {
         s.coins += stats.coins;
       }
       for (const achievement of milestones(s, l, stats.stars))
@@ -497,7 +516,10 @@ async function advertise(kind: "midgame" | "rewarded") {
   return ok;
 }
 async function action(value: string) {
-  if (screen === "play" && sim.catching && sim.catching.age < catchDuration)
+  if (
+    viewportBlocked ||
+    (screen === "play" && sim.catching && sim.catching.age < catchDuration)
+  )
     return;
   if (value === "reload") {
     location.reload();
@@ -510,11 +532,7 @@ async function action(value: string) {
       s.settings.mute = newMute;
     });
     audio.apply();
-    const button = ui.root.querySelector('[data-action="mute"]');
-    if (button) {
-      button.innerHTML = icon(newMute ? "mute" : "sound");
-      button.setAttribute("aria-pressed", String(newMute));
-    }
+    ui.updateSound(newMute, audio.platformMute);
     return;
   }
   if (value === "pause" && screen === "play") {
@@ -524,7 +542,7 @@ async function action(value: string) {
   }
   if (value === "continue") {
     const mode = saves.value.lastMode ?? "story";
-    chooseMode(mode);
+    chooseMode(mode, true);
     return;
   }
   if (value === "endgame" && campaignCompleted(saves.value)) {
@@ -567,7 +585,8 @@ async function action(value: string) {
   if (value === "restart") {
     persistAttempt(true);
     const l = sim.level;
-    if (l.mode === "endless" && (screen === "fail" || screen === "win"))
+    if (l.mode === "daily" && l.seed !== dailySeed()) show("daily");
+    else if (l.mode === "endless" && (screen === "fail" || screen === "win"))
       load(
         createLevel(
           1,
@@ -719,7 +738,7 @@ async function action(value: string) {
   }
 }
 function chooseDaily() {
-  if (unlocked(saves.value) >= modeInfo.daily.unlock)
+  if (unlocked(saves.value) >= modeInfo.daily.unlock && !resumeMode("daily"))
     load(createLevel(1, "daily", dailySeed()));
 }
 ui.root.addEventListener("click", (e) => {
@@ -751,6 +770,7 @@ ui.root.addEventListener("change", (e) => {
 });
 
 window.addEventListener("keydown", (e) => {
+  if (viewportBlocked) return;
   if (screen === "play" && sim.catching && sim.catching.age < catchDuration) {
     if (gameKeys.has(inputCode(e))) e.preventDefault();
     return;
@@ -779,9 +799,9 @@ window.addEventListener("keydown", (e) => {
     }
     return;
   }
+  noteInput(false);
   if (
     matchesKey("controls", code) &&
-    !touch &&
     (screen === "play" || screen === "controls")
   ) {
     e.preventDefault();
@@ -819,6 +839,7 @@ function visibility() {
     else persistAttempt(true);
   }
   focusLost = document.hidden;
+  if (!focusLost) refreshDailyClock();
   resetInput();
   audio.background = focusLost;
   audio.apply();
@@ -845,15 +866,49 @@ mount.addEventListener("pointerdown", () => {
   if (running && screen === "play" && !touch)
     gameRoot.focus({ preventScroll: true });
 });
+function noteInput(isTouch: boolean) {
+  if (touchInput === isTouch) return;
+  touchInput = isTouch;
+  ui.root.dataset.input = isTouch ? "touch" : "keyboard";
+}
+gameRoot.addEventListener(
+  "pointerdown",
+  (event) => noteInput(event.pointerType === "touch"),
+  { capture: true, passive: true },
+);
 window.addEventListener("pointerdown", unlockAudio, { passive: true });
-coarsePointer.addEventListener("change", () => {
+function refreshInputMode() {
   const next = useTouchControls();
   if (touch === next) return;
   touch = next;
   resetInput();
   if (running) drawUI();
+}
+coarsePointer.addEventListener("change", refreshInputMode);
+gameRoot.addEventListener("pointerup", (event) => {
+  if (event.pointerType !== "touch" || sawTouch) return;
+  sawTouch = true;
+  if (!touch) window.setTimeout(refreshInputMode, 0);
 });
 window.addEventListener("touchend", unlockAudio, { passive: true });
+function syncViewport() {
+  const tooSmall = gameRoot.clientWidth < 320 || gameRoot.clientHeight < 240;
+  if (tooSmall === viewportBlocked) return;
+  viewportBlocked = tooSmall;
+  viewportNotice.hidden = !tooSmall;
+  ui.root.inert = tooSmall;
+  resetInput();
+  last = 0;
+  accumulator = 0;
+  if (running && screen === "play") {
+    if (tooSmall) persistAttempt(true);
+    platform.play(!tooSmall);
+  }
+}
+if (typeof ResizeObserver === "function")
+  new ResizeObserver(syncViewport).observe(gameRoot);
+else window.addEventListener("resize", syncViewport);
+syncViewport();
 function resetTouchOnResize() {
   if (joy || runPointers.size) resetInput();
 }
@@ -970,7 +1025,7 @@ function controls(): Input {
 }
 function frame(now: number) {
   raf = requestAnimationFrame(frame);
-  if (focusLost) return;
+  if (focusLost || viewportBlocked) return;
   const elapsed = last ? (now - last) / 1000 : 0;
   last = now;
   const dt = Math.min(0.045, elapsed);
@@ -1050,6 +1105,7 @@ async function start() {
     .initialize(
       (mute) => {
         audio.platformMute = mute;
+        ui.updateSound(saves.value.settings.mute, mute);
         audio.apply();
       },
       () => {
@@ -1120,6 +1176,7 @@ async function start() {
     Object.assign(window, {
       gameMetrics: () => ({
         ...scene.stats(),
+        cameraAspect: scene.camera.aspect,
         firstPaint,
         catchAge: sim.catching?.age ?? null,
         catchVisual:

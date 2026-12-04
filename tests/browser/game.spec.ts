@@ -299,7 +299,7 @@ test("first-run guide, menu sizing, and Settings navigation remain usable", asyn
   expect((await metrics(page)).z).toBe(before.z);
   await page.keyboard.press("h");
   await expect(page.locator(game)).toHaveAttribute("data-screen", "play");
-  await page.getByRole("button", { name: "Controls H" }).click();
+  await page.getByRole("button", { name: "Controls", exact: true }).click();
   await page.getByRole("button", { name: "Close controls" }).click();
   await page.getByRole("button", { name: "Pause game" }).click();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -884,4 +884,248 @@ test("floating joystick reaches nine regions and releases the controlling touch"
     body: JSON.stringify(results),
     contentType: "application/json",
   });
+});
+
+test("Daily tracks attempts across refresh and protects the reward at UTC rollover", async ({
+  page,
+}, info) => {
+  test.skip(
+    info.project.name !== "Chromium",
+    "Daily uses the visual QA fixture to settle a chamber.",
+  );
+  const day = "2026-12-10";
+  const seed = "20261210";
+  await page.clock.setFixedTime(new Date(day + "T23:59:56.000Z"));
+  await page.addInitScript(() => {
+    if (!localStorage.getItem("dwg-save"))
+      localStorage.setItem(
+        "dwg-save",
+        JSON.stringify({
+          version: 1,
+          intro: true,
+          coins: 230,
+          stars: Object.fromEntries(
+            Array.from({ length: 20 }, (_, i) => [i + 1, 2]),
+          ),
+          settings: { quality: "low", reduced: true },
+        }),
+      );
+  });
+  await page.goto("/nested/game/?visual-review&metrics");
+  const open = async () => {
+    await page.getByRole("button", { name: "Game modes", exact: true }).click();
+    await page.locator('[data-action="mode:daily"]').click();
+    await expect(
+      page.getByRole("heading", { name: "Daily Chamber" }),
+    ).toBeVisible();
+  };
+  const control = page.locator('[data-action="daily-play"]');
+  const stat = (name: string) =>
+    page.locator('[data-daily-stat="' + name + '"]');
+  const save = () =>
+    page.evaluate(() => JSON.parse(localStorage.getItem("dwg-save") || "{}"));
+  const fixture = (name: string) =>
+    page.evaluate(
+      (name) =>
+        (Reflect.get(window, "giantVisualReview") as (fixture: string) => void)(
+          name,
+        ),
+      name,
+    );
+  await open();
+  await expect(page.locator("[data-daily-seed]")).toHaveText("00:00:04");
+  await page.clock.setFixedTime(new Date(day + "T23:59:57.000Z"));
+  await expect(page.locator("[data-daily-seed]")).toHaveText("00:00:03");
+  await control.click();
+  await expect(page.locator("#interface")).toHaveAttribute(
+    "data-screen",
+    "play",
+  );
+  await expect
+    .poll(async () => (await save()).dailyStats[seed].attempts)
+    .toBe(1);
+  await page.keyboard.down("ArrowUp");
+  await page.waitForTimeout(900);
+  await page.keyboard.up("ArrowUp");
+  await page.getByRole("button", { name: "Pause game" }).click();
+  const initial = (await save()).dailyStats[seed];
+  expect(initial.seconds).toBeGreaterThan(0);
+  await page.reload();
+  await open();
+  await expect(stat("attempts")).toHaveText("1");
+  await expect(control).toHaveText("Resume challenge");
+  await control.click();
+  await expect(page.locator("#interface")).toHaveAttribute(
+    "data-screen",
+    "play",
+  );
+  await fixture("daily-fail");
+  await expect(page.locator("#interface")).toHaveAttribute(
+    "data-screen",
+    "fail",
+  );
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await open();
+  await expect(stat("failed")).toHaveText("1");
+  await expect(stat("reward")).toHaveText("Available");
+  expect((await save()).coins).toBe(230);
+  await control.click();
+  await fixture("daily-clear");
+  await expect(page.locator("#interface")).toHaveAttribute(
+    "data-screen",
+    "win",
+  );
+  const cleared = await save();
+  expect(cleared.coins).toBeGreaterThan(230);
+  expect(cleared.dailyStats[seed].completed).toBe(1);
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await open();
+  await expect(control).toHaveText("Replay Daily Challenge");
+  await expect(stat("best")).toHaveText(cleared.daily[seed] + " pts");
+  await expect(stat("reward")).toHaveText("Claimed");
+  await control.click();
+  await fixture("daily-clear");
+  await expect(page.locator("#interface")).toHaveAttribute(
+    "data-screen",
+    "win",
+  );
+  await page.reload();
+  await open();
+  const replayed = await save();
+  expect(replayed.coins).toBe(cleared.coins);
+  await expect(stat("attempts")).toHaveText("3");
+  await expect(stat("completed")).toHaveText("2");
+  await expect(stat("failed")).toHaveText("1");
+  expect(replayed.dailyStats[seed].seconds).toBeGreaterThan(initial.seconds);
+  await page.clock.setFixedTime(new Date("2026-12-11T00:00:01.000Z"));
+  await expect(page.locator("[data-daily-seed]")).toHaveAttribute(
+    "data-daily-seed",
+    "20261211",
+  );
+  await expect(page.locator("[data-daily-seed]")).toHaveText("23:59:59");
+  await expect(stat("attempts")).toHaveText("0");
+  await expect(stat("reward")).toHaveText("Available");
+  await expect(control).toHaveText("Enter chamber");
+  await page.setViewportSize({ width: 640, height: 280 });
+  await expect(control).toBeInViewport();
+  await page.screenshot({ path: info.outputPath("daily-landscape.png") });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect(control).toBeInViewport();
+  await page.screenshot({ path: info.outputPath("daily-portrait.png") });
+  await control.click();
+  await expect(page.locator("#interface")).toHaveAttribute(
+    "data-screen",
+    "play",
+  );
+  const nextDay = await save();
+  expect(nextDay.sessions.daily.seed).toBe(20261211);
+  expect(nextDay.dailyStats[20261211].attempts).toBe(1);
+  expect(nextDay.dailyStats[seed].attempts).toBe(3);
+  expect(nextDay.coins).toBe(cleared.coins);
+  expect((await save()).dailyStats[seed]).toEqual(replayed.dailyStats[seed]);
+});
+
+test("tiny iframe holds the attempt and restores it when the game fits", async ({
+  page,
+}, info) => {
+  test.skip(
+    info.project.name !== "Chromium",
+    "Uses the Chromium gameplay fixture",
+  );
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.goto("/iframe");
+  const frame = page.frameLocator("iframe");
+  await expect(frame.locator("#interface")).toHaveAttribute(
+    "data-screen",
+    "play",
+  );
+  const play = () =>
+    page.frames().find((f) => f.url().includes("/nested/game/"))!;
+  const before = await play().evaluate(() =>
+    Reflect.get(window, "gameMetrics")(),
+  );
+  await page.setViewportSize({ width: 235, height: 88 });
+  const notice = frame.locator("#viewport-notice");
+  await expect(notice).toBeVisible();
+  await expect(notice).toBeInViewport();
+  const frozen = await play().evaluate(() =>
+    Reflect.get(window, "gameMetrics")(),
+  );
+  await page.keyboard.down("ArrowUp");
+  await page.waitForTimeout(350);
+  await page.keyboard.up("ArrowUp");
+  const still = await play().evaluate(() =>
+    Reflect.get(window, "gameMetrics")(),
+  );
+  expect(still.elapsed).toBe(frozen.elapsed);
+  expect(still.z).toBe(frozen.z);
+  await page.setViewportSize({ width: 640, height: 280 });
+  await expect(notice).toBeHidden();
+  await expect(
+    frame.getByRole("button", { name: "Pause game" }),
+  ).toBeInViewport();
+  const restored = await play().evaluate(() =>
+    Reflect.get(window, "gameMetrics")(),
+  );
+  expect(restored.n).toBe(before.n);
+  expect(restored.z).toBe(before.z);
+  expect(restored.collected).toBe(before.collected);
+  expect(restored.cameraAspect).toBeCloseTo(640 / 280);
+});
+
+test("shows Daily HUD identity, echo quantity, and live sound actions", async ({
+  page,
+}, info) => {
+  test.skip(
+    info.project.name !== "Chromium",
+    "Runs recorded gameplay state on Chromium",
+  );
+  await page.addInitScript(() => {
+    if (localStorage.getItem("dwg-save")) return;
+    localStorage.setItem(
+      "dwg-save",
+      JSON.stringify({
+        version: 1,
+        intro: true,
+        coins: 4886,
+        stars: { 1: 3, 2: 3, 3: 3, 4: 3 },
+        settings: { quality: "low" },
+      }),
+    );
+  });
+  await page.clock.setFixedTime(new Date("2026-12-04T12:00:00Z"));
+  await page.goto("/nested/game/?metrics&visual-review");
+  await page.getByRole("button", { name: "Game modes", exact: true }).click();
+  await page.locator('[data-action="mode:daily"]').click();
+  await page.getByRole("button", { name: "Enter chamber" }).click();
+  await expect(page.locator(".level-number")).toHaveText("Daily Challenge");
+  await expect(page.locator(".level-pill h1")).toHaveText("Clockwork Citadel");
+  await expect(page.getByLabel("Required blue crystals")).toContainText(
+    "0 / 3",
+  );
+  await expect(page.getByLabel("Banked shards")).toContainText("4886");
+  const echoes = page.locator('[data-value="decoys"]');
+  await expect(echoes).toHaveText("2");
+  await page.keyboard.press("q");
+  await expect(echoes).toHaveText("1");
+  const sound = page.getByRole("button", { name: "Toggle sound" });
+  await sound.click();
+  await expect(sound).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("h");
+  await expect(
+    page.getByRole("heading", { name: "How to play" }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Close controls", exact: true })
+    .click();
+  await page.reload();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(echoes).toHaveText("1");
+  await expect(sound).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByLabel("Banked shards")).toContainText("4886");
+  await page.keyboard.press("q");
+  await expect(echoes).toHaveText("0");
+  await expect(
+    page.getByRole("progressbar", { name: "Chamber noise" }),
+  ).toHaveAttribute("aria-valuetext", /%/);
 });

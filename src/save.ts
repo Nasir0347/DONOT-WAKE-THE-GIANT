@@ -93,6 +93,16 @@ export type Settings = {
   floatingStick: boolean;
 };
 type RecordScore = { points: number; time: number; distance: number };
+type DailyStats = {
+  attempts: number;
+  completed: number;
+  failed: number;
+  seconds: number;
+  attemptId: string;
+  settled: boolean;
+};
+const dailyHistoryLimit = 180;
+
 export type Save = {
   version: 1;
   updated: number;
@@ -105,6 +115,7 @@ export type Save = {
   medals: string[];
   settings: Settings;
   daily: Record<string, number>;
+  dailyStats: Record<string, DailyStats>;
   endless: RecordScore;
   rush: number;
   lastMode?: Mode;
@@ -151,6 +162,7 @@ export function newSave(): Save {
     medals: [],
     settings: { ...defaultSettings },
     daily: {},
+    dailyStats: {},
     endless: { points: 0, time: 0, distance: 0 },
     rush: 1,
     sessions: {},
@@ -199,8 +211,28 @@ export function parseSave(raw: string | null): Save {
   for (const [day, points] of Object.entries(obj(d.daily))
     .filter(([day]) => /^\d{8}$/.test(day))
     .sort((a, b) => b[0].localeCompare(a[0]))
-    .slice(0, 180))
+    .slice(0, dailyHistoryLimit))
     fresh.daily[day] = number(points);
+  for (const [day, rawStats] of Object.entries(obj(d.dailyStats))
+    .filter(([day]) => /^\d{8}$/.test(day))
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .slice(0, dailyHistoryLimit)) {
+    const stats = obj(rawStats);
+    const attempts = number(stats.attempts);
+    const completed = number(stats.completed, attempts);
+    fresh.dailyStats[day] = {
+      attempts,
+      completed,
+      failed: number(stats.failed, attempts - completed),
+      seconds:
+        typeof stats.seconds === "number" && Number.isFinite(stats.seconds)
+          ? Math.max(0, Math.min(stats.seconds, 1e8))
+          : 0,
+      attemptId:
+        typeof stats.attemptId === "string" ? stats.attemptId.slice(0, 64) : "",
+      settled: stats.settled === true,
+    };
+  }
   fresh.medals = Array.isArray(d.medals)
     ? medals.filter((m) => (d.medals as unknown[]).includes(m))
     : [];
@@ -386,6 +418,51 @@ export class SaveStore {
     return gained;
   }
 }
+export function trackDailyAttempt(
+  save: Save,
+  seed: number,
+  id: string,
+  seconds: number,
+) {
+  const stats = (save.dailyStats[seed] ??= {
+    attempts: 0,
+    completed: 0,
+    failed: 0,
+    seconds: 0,
+    attemptId: "",
+    settled: false,
+  });
+  const oldest = Object.keys(save.dailyStats).slice(0, -dailyHistoryLimit);
+  for (const day of oldest) delete save.dailyStats[day];
+  if (stats.attemptId !== id) {
+    stats.attempts++;
+    stats.attemptId = id;
+    stats.settled = false;
+  }
+  if (!stats.settled) stats.seconds += seconds;
+  return stats;
+}
+
+export function settleDailyAttempt(
+  save: Save,
+  seed: number,
+  id: string,
+  won: boolean,
+  points: number,
+  coins: number,
+) {
+  const stats = trackDailyAttempt(save, seed, id, 0);
+  if (stats.settled) return;
+  stats.settled = true;
+  if (!won) {
+    stats.failed++;
+    return;
+  }
+  stats.completed++;
+  if (save.daily[seed] === undefined) save.coins += coins;
+  save.daily[seed] = Math.max(points, save.daily[seed] ?? 0);
+}
+
 export function applyStoryReward(
   save: Save,
   n: number,

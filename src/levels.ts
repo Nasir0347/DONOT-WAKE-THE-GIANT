@@ -299,6 +299,17 @@ function chamberFork(stage: number): Fork {
 export function dailySeed(date = new Date()) {
   return Number(date.toISOString().slice(0, 10).replaceAll("-", ""));
 }
+export function dailyCountdown(date: Date) {
+  const day = 86_400_000;
+  const seconds = Math.ceil((day - (date.getTime() % day)) / 1000);
+  return [
+    Math.floor(seconds / 3600),
+    Math.floor((seconds % 3600) / 60),
+    seconds % 60,
+  ]
+    .map((part) => String(part).padStart(2, "0"))
+    .join(":");
+}
 const challengeProfiles = [
   ["Sneak over glass", 1.5, 0, "glass"],
   ["Read echoes", 2, 0.05, "resonance"],

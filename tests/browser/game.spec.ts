@@ -533,10 +533,10 @@ test("scales and separates touch controls on phones and tablets", async ({
     ]) {
       await page.setViewportSize({ width, height });
       const stick = page.locator(".joystick");
-      const expected = Math.min(
-        158,
-        Math.max(96, 0.27 * Math.min(width, height)),
-      );
+      const compact = width > height && height <= 540;
+      const expected = compact
+        ? Math.min(100, Math.max(72, 0.21 * height))
+        : Math.min(158, Math.max(96, 0.27 * Math.min(width, height)));
       await expect
         .poll(async () => Math.round((await stick.boundingBox())!.width))
         .toBe(Math.round(expected));
@@ -550,7 +550,7 @@ test("scales and separates touch controls on phones and tablets", async ({
       expect(overlaps(hint, stickBox)).toBe(false);
       for (const button of controls) {
         const box = (await button.boundingBox())!;
-        expect(box.width).toBeGreaterThanOrEqual(56);
+        expect(box.width).toBeGreaterThanOrEqual(compact ? 44 : 56);
         expect(overlaps(stickBox, box)).toBe(false);
         expect(overlaps(hint, box)).toBe(false);
         await expect(button).toBeInViewport();
@@ -638,7 +638,11 @@ test("persists the mobile sliders and starts the floating pad under the thumb", 
       type: "touchCancel",
       touchPoints: [],
     });
-    await expect(stick).toBeHidden();
+    await expect(stick).toBeVisible();
+    await expect(stick).not.toHaveAttribute("data-active", "true");
+    const parked = (await stick.boundingBox())!;
+    expect(parked.x).toBeCloseTo(base.x);
+    expect(parked.y).toBeCloseTo(base.y);
   } finally {
     await context.close();
   }
@@ -691,7 +695,8 @@ test("floating joystick reaches nine regions and releases the controlling touch"
         type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel",
         touchPoints: { x: number; y: number; id: number }[] = [],
       ) => client.send("Input.dispatchTouchEvent", { type, touchPoints });
-      await expect(stick).toBeHidden();
+      await expect(stick).toBeVisible();
+      await expect(stick).not.toHaveAttribute("data-active", "true");
       const spots = await page.evaluate(() => {
         const points: { x: number; y: number }[] = [];
         const pointsOnPlayfield: { x: number; y: number }[] = [];
@@ -722,6 +727,18 @@ test("floating joystick reaches nine regions and releases the controlling touch"
           }
         return points;
       });
+      const bounds = await page.evaluate(() => {
+        const dock = document.querySelector(".touch")!.getBoundingClientRect();
+        const hud = document
+          .querySelector(".game-hud")!
+          .getBoundingClientRect();
+        return {
+          left: dock.left,
+          right: dock.right,
+          top: hud.top,
+          bottom: dock.bottom,
+        };
+      });
       for (const [region, spot] of spots.entries()) {
         expect(spot, "open gameplay point in region " + region).toBeDefined();
         await send("touchStart", [{ ...spot, id: 1 }]);
@@ -729,21 +746,29 @@ test("floating joystick reaches nine regions and releases the controlling touch"
           stick,
           `${width}×${height} region ${region} at ${JSON.stringify(spot)}`,
         ).toBeVisible();
+        await expect(stick).toHaveAttribute("data-active", "true");
         const rect = (await stick.boundingBox())!;
         expect(rect.x).toBeGreaterThanOrEqual(-1);
         expect(rect.y).toBeGreaterThanOrEqual(-1);
         expect(rect.x + rect.width).toBeLessThanOrEqual(width + 1);
         expect(rect.y + rect.height).toBeLessThanOrEqual(height + 1);
         expect(rect.x + rect.width / 2).toBeCloseTo(
-          Math.min(width - rect.width / 2, Math.max(rect.width / 2, spot.x)),
+          Math.min(
+            bounds.right - rect.width / 2,
+            Math.max(bounds.left + rect.width / 2, spot.x),
+          ),
           0,
         );
         expect(rect.y + rect.height / 2).toBeCloseTo(
-          Math.min(height - rect.height / 2, Math.max(rect.height / 2, spot.y)),
+          Math.min(
+            bounds.bottom - rect.height / 2,
+            Math.max(bounds.top + rect.height / 2, spot.y),
+          ),
           0,
         );
         await send("touchEnd");
-        await expect(stick).toBeHidden();
+        await expect(stick).toBeVisible();
+        await expect(stick).not.toHaveAttribute("data-active", "true");
       }
       const anchor = { ...spots[4], id: 1 };
       await send("touchStart", [anchor]);
@@ -787,6 +812,13 @@ test("floating joystick reaches nine regions and releases the controlling touch"
           ),
         )
         .toBeLessThan(0.05);
+      await expect
+        .poll(async () =>
+          Number.parseFloat(
+            await stick.evaluate((el) => el.style.getPropertyValue("--jz")),
+          ),
+        )
+        .toBeLessThan(-1);
       const vector = await stick.evaluate((el) =>
         el.style.getPropertyValue("--jz"),
       );
@@ -800,7 +832,8 @@ test("floating joystick reaches nine regions and releases the controlling touch"
         await stick.evaluate((el) => el.style.getPropertyValue("--jz")),
       ).toBe(vector);
       await send("touchCancel");
-      await expect(stick).toBeHidden();
+      await expect(stick).toBeVisible();
+      await expect(stick).not.toHaveAttribute("data-active", "true");
       for (const control of ["sprint", "jump", "decoy"]) {
         const rect = (await page
           .locator('[data-control="' + control + '"]')
@@ -808,22 +841,26 @@ test("floating joystick reaches nine regions and releases the controlling touch"
         await send("touchStart", [
           { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, id: 2 },
         ]);
-        await expect(stick).toBeHidden();
+        await expect(stick).toBeVisible();
+        await expect(stick).not.toHaveAttribute("data-active", "true");
         await send("touchEnd");
       }
       const hud = (await page.getByLabel("Banked shards").boundingBox())!;
       await send("touchStart", [
         { x: hud.x + hud.width / 2, y: hud.y + hud.height / 2, id: 2 },
       ]);
-      await expect(stick).toBeHidden();
+      await expect(stick).toBeVisible();
+      await expect(stick).not.toHaveAttribute("data-active", "true");
       await send("touchEnd");
       await send("touchStart", [anchor]);
       await page.evaluate(() => window.dispatchEvent(new Event("blur")));
-      await expect(stick).toBeHidden();
+      await expect(stick).toBeVisible();
+      await expect(stick).not.toHaveAttribute("data-active", "true");
       await send("touchEnd");
       await send("touchStart", [anchor]);
       await page.setViewportSize({ width: height, height: width });
-      await expect(stick).toBeHidden();
+      await expect(stick).toBeVisible();
+      await expect(stick).not.toHaveAttribute("data-active", "true");
       await send("touchEnd");
       await page.getByRole("button", { name: "Pause game" }).tap();
       await expect(page.locator("#interface")).toHaveAttribute(

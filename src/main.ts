@@ -138,13 +138,9 @@ let rewardUsed = false;
 let ad = false;
 let focusLost = document.hidden;
 let running = false;
-const coarsePointer = matchMedia("(pointer: coarse)");
-let platformTouch: boolean | undefined;
-const useTouchControls = () =>
-  platformTouch ??
-  (coarsePointer.matches ||
-    (navigator.maxTouchPoints > 0 &&
-      /Android|iPhone|iPad|iPod/.test(navigator.userAgent)));
+const coarsePointer = matchMedia("(any-pointer: coarse)");
+let platformTouch = false;
+const useTouchControls = () => platformTouch || coarsePointer.matches;
 let touch = useTouchControls();
 let raf = 0;
 let last = 0;
@@ -905,15 +901,20 @@ ui.root.addEventListener("pointerdown", (e) => {
     const capture = floating ? ui.root : joystick;
     if (floating) {
       const bounds = ui.root.getBoundingClientRect();
+      const dock = joystick.closest(".touch")!.getBoundingClientRect();
+      const topInset =
+        parseFloat(getComputedStyle(ui.root.querySelector(".game-hud")!).top) ||
+        0;
+      const bottomInset = bounds.bottom - dock.bottom;
       const viewport = window.visualViewport;
-      const left = Math.max(bounds.left, viewport?.offsetLeft ?? 0);
-      const top = Math.max(bounds.top, viewport?.offsetTop ?? 0);
+      const left = Math.max(dock.left, viewport?.offsetLeft ?? 0);
+      const top = Math.max(bounds.top + topInset, viewport?.offsetTop ?? 0);
       const right = Math.min(
-        bounds.right,
+        dock.right,
         (viewport?.offsetLeft ?? 0) + (viewport?.width ?? innerWidth),
       );
       const bottom = Math.min(
-        bounds.bottom,
+        bounds.bottom - bottomInset,
         (viewport?.offsetTop ?? 0) + (viewport?.height ?? innerHeight),
       );
       const x = Math.max(

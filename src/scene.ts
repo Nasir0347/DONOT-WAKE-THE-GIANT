@@ -274,12 +274,19 @@ export class GameScene {
     );
     mount.append(this.renderer.domElement);
     this.scene.add(this.world);
-    new ResizeObserver(() => this.resize()).observe(mount);
+    if (typeof ResizeObserver === "function") {
+      new ResizeObserver(() => this.resize()).observe(mount);
+    } else {
+      window.addEventListener("resize", () => this.resize());
+    }
     this.resize();
   }
   resize() {
-    this.width = Math.max(1, this.mount.clientWidth);
-    this.height = Math.max(1, this.mount.clientHeight);
+    const width = Math.max(1, this.mount.clientWidth);
+    const height = Math.max(1, this.mount.clientHeight);
+    if (width === this.width && height === this.height) return;
+    this.width = width;
+    this.height = height;
     this.aspect = this.width / this.height;
     this.camera.aspect = this.aspect;
     this.camera.updateProjectionMatrix();

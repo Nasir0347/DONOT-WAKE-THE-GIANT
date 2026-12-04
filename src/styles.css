@@ -328,18 +328,6 @@ select:focus-visible {
   grid-area: mute;
   background: linear-gradient(#5c50a7, #35236b);
 }
-.opening-controls {
-  position: absolute;
-  top: calc(var(--safe-top) + 51px);
-  right: var(--safe-right);
-  width: max-content;
-  padding: 9px 12px;
-  border-radius: 14px;
-  background: #14122bef;
-}
-#interface[data-touch="true"] .opening-controls {
-  display: none;
-}
 .keyboard-guide {
   margin: 0;
   color: #f8f4ff;
@@ -368,9 +356,6 @@ select:focus-visible {
     system-ui,
     sans-serif;
   text-align: center;
-}
-.opening-controls .keyboard-guide {
-  font-size: 0.78rem;
 }
 .movement-diagrams {
   display: flex;
@@ -2163,14 +2148,6 @@ button.world-card:hover:not(:disabled) {
   align-items: center;
   justify-content: center;
   gap: 3px;
-}
-.help-button kbd {
-  font:
-    800 0.68rem system-ui,
-    sans-serif;
-}
-#interface[data-input="touch"] .help-button kbd {
-  display: none;
 }
 .game-hud .crystal-pill.goal-met {
   border-color: #85e6c4;

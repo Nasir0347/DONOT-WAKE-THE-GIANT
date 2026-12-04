@@ -40,8 +40,9 @@ test("extracted ZIPs load and handle SDK availability", async ({
       { timeout: 30000 },
     );
     await expect(page.locator("canvas")).toBeVisible();
+    await expect(page.locator("#interface kbd")).toHaveCount(0);
     await expect(
-      page.getByRole("complementary", { name: "Quick controls" }),
+      page.getByRole("button", { name: "Controls", exact: true }),
     ).toBeVisible();
     if (mode === "full") {
       await page.evaluate(() => {

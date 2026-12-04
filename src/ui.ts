@@ -291,12 +291,11 @@ export class UI {
         <div class="level-pill hud-pill"><div class="level-number">${modeHeading}</div><h1 data-value="mission">${l.mode === "story" ? l.name : themes[l.world][0]}</h1>${l.mode === "story" ? `<small class="hud-world">World ${l.world + 1} · ${themes[l.world][0]}</small>` : ""}</div>
         <div class="crystal-pill hud-pill" aria-label="Required blue crystals">${icon("gem")}<strong data-value="count">0 / ${l.treasures.length}</strong></div>
         <div class="noise hud-pill"><span class="noise-label">NOISE LEVEL</span><div class="meter" role="progressbar" aria-label="Chamber noise" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div><strong data-value="noise">0%</strong></div>
-        <button class="icon-button help-button" data-action="controls" aria-label="Controls" aria-keyshortcuts="H">${icon("info")}<kbd aria-hidden="true">H</kbd></button>
+        <button class="icon-button help-button" data-action="controls" aria-label="Controls" aria-keyshortcuts="H">${icon("info")}</button>
         <button class="icon-button mute-button" data-action="mute" aria-label="Toggle sound"></button>
         <button class="icon-button pause-button" data-action="pause" aria-label="Pause game">${icon("pause")}</button>
-      <div class="hud-status-row"><div class="guardian-status hud-pill" role="status">${icon("eye")}<span data-value="guardian">Guardian sleeping</span></div>${l.decoys ? `<div class="echo-count hud-pill" title="Echo decoys · Q on keyboard">${icon("sound")}<b data-value="decoys">${l.decoys}</b><span class="sr-only"> echo decoys remaining</span></div>` : ""}<div class="wallet-pill hud-pill" aria-label="Banked shards">${icon("gem")}<b data-value="wallet">${save.coins}</b><span>shards</span></div><div class="wallet-pill bonus-progress hud-pill" aria-label="Optional gold crystals">${icon("star")}<b data-value="gold-progress">0 / ${l.fork.bonus.length}</b><span>gold</span></div></div>
+      <div class="hud-status-row"><div class="guardian-status hud-pill" role="status">${icon("eye")}<span data-value="guardian">Guardian sleeping</span></div>${l.decoys ? `<div class="echo-count hud-pill" title="Echo decoys">${icon("sound")}<b data-value="decoys">${l.decoys}</b><span class="sr-only"> echo decoys remaining</span></div>` : ""}<div class="wallet-pill hud-pill" aria-label="Banked shards">${icon("gem")}<b data-value="wallet">${save.coins}</b><span>shards</span></div><div class="wallet-pill bonus-progress hud-pill" aria-label="Optional gold crystals">${icon("star")}<b data-value="gold-progress">0 / ${l.fork.bonus.length}</b><span>gold</span></div></div>
       </header>
-      ${!v.touch && l.n === 1 && l.mode === "story" && !save.intro ? `<aside class="opening-controls hud-pill" aria-label="Quick controls">${keyboardGuide(l)}</aside>` : ""}
       <div class="hint hud-pill">${icon("star")}<div><strong data-value="hint-title"></strong><small data-value="hint"></small></div></div>
       ${
         v.touch
@@ -364,7 +363,7 @@ export class UI {
       contents = wrap(
         "How to play",
         l.name,
-        `<p class="lead">Collect every blue crystal, then walk through the glowing arch.</p><div class="controls-reference">${v.touchInput ? `<p><strong>Drag the joystick</strong> to move. Hold <strong>Run</strong> to sprint and release it to walk. Tap <strong>Jump</strong>, <strong>Hide</strong>, <strong>Push</strong> or <strong>Echo</strong> when available. Use <strong>Pause</strong> to adjust the joystick or restart.</p><details><summary>Keyboard controls</summary>${keyboardGuide(l, true)}</details>` : keyboardGuide(l, true) + (v.touch ? "<details><summary>Touch controls</summary><p>Drag the joystick to move and hold Run to sprint. Use the action buttons when they appear.</p></details>" : "")}</div><p>Teal markers lead to cover. The risky shortcut has optional golden crystals worth ${goldCrystalShards} shards each if you escape.</p><div class="menu-actions">${btn("close-controls", "Close controls", "primary")}</div>`,
+        `<p class="lead">Collect every blue crystal, then walk through the glowing arch.</p><div class="controls-reference">${v.touchInput ? `<p><strong>Drag the joystick</strong> to move. Hold <strong>Run</strong> to sprint and release it to walk. Tap <strong>Jump</strong>, <strong>Hide</strong>, <strong>Push</strong> or <strong>Echo</strong> when available. Use <strong>Pause</strong> to adjust the joystick or restart.</p><p>The fixed joystick stays in its corner. With Floating joystick enabled, start dragging anywhere on the open playfield.</p><details><summary>Keyboard controls</summary>${keyboardGuide(l, true)}</details>` : keyboardGuide(l, true) + (v.touch ? "<details><summary>Touch controls</summary><p>Drag the joystick to move and hold Run to sprint. Use the action buttons when they appear.</p></details>" : "")}</div><p>Teal markers lead to cover. The risky shortcut has optional golden crystals worth ${goldCrystalShards} shards each if you escape.</p><div class="menu-actions">${btn("close-controls", "Close controls", "primary")}</div>`,
         "close-controls",
       );
     if (screen === "worlds" || screen === "levels") {
@@ -589,8 +588,6 @@ export class UI {
     if (!this.hud) return;
     const s = v.sim,
       l = s.level;
-    const guide = this.root.querySelector<HTMLElement>(".opening-controls");
-    if (guide && s.collected > 0) guide.hidden = true;
     const meter = this.root.querySelector<HTMLElement>(".meter")!;
     const n = Math.round(s.noise);
     if (this.last.get("meter") !== String(n)) {
@@ -663,7 +660,7 @@ export class UI {
           : `Collect ${remaining} more blue crystals`,
       hint = v.touchInput
         ? "Release Run to move quietly."
-        : "Walk to keep noise low. Hold C to sneak.";
+        : "Walk quietly near the guardian.";
     if (s.hidden) {
       title = "Hidden from the guardian";
       hint = "Move to leave the alcove.";
@@ -676,13 +673,13 @@ export class UI {
       hint = hide
         ? v.touchInput
           ? "Tap Hide in the lit alcove."
-          : "Press E to hide in the lit alcove."
+          : "Hide in the lit alcove."
         : "Break its line of sight or hide in an alcove.";
     } else if (l.n === 1 && l.mode === "story" && !s.collected) {
       title = "Move toward the first crystal";
       hint = v.touchInput
         ? "Drag the joystick. Blue crystals open the gate."
-        : "Use WASD or the arrow keys. Blue crystals open the gate.";
+        : "Blue crystals open the gate.";
     } else if (s.portal) {
       title = "Exit unlocked";
       hint = "Cross the glowing arch to escape.";
@@ -690,12 +687,12 @@ export class UI {
       title = "A safe alcove";
       hint = v.touchInput
         ? "Tap Hide in the lit alcove."
-        : "Press E to hide or leave.";
+        : "Hide in the alcove or move to leave.";
     } else if (push) {
       title = "Move the wooden crate";
       hint = v.touchInput
         ? "Tap Push to move the crate."
-        : "Press E to push. Moving a crate makes noise.";
+        : "Moving a crate makes noise.";
     } else if (g.state === "Partially awake") {
       title = "The giant is waking";
       hint = "Walk quietly and use cover before it sees Glim.";
@@ -713,7 +710,7 @@ export class UI {
       title = "Watch your step";
       hint = v.touchInput
         ? "Release Run before crossing the glass."
-        : "The glass is noisy. Hold C to sneak across.";
+        : "Sneak across the noisy glass.";
     } else if (l.mode === "story" && s.time < 5 && l.n >= 2 && l.n <= 4) {
       [title, hint] = [
         [
@@ -724,7 +721,7 @@ export class UI {
           "Glass alerts the giant",
           v.touchInput
             ? "Release Run before crossing glass."
-            : "Hold C to sneak across glass.",
+            : "Sneak across the glass.",
         ],
         ["Use the lit alcoves", "Hide there when the giant starts searching."],
       ][l.n - 2];
@@ -746,7 +743,7 @@ export class UI {
       title = "Draw the guardian away";
       hint = v.touchInput
         ? "Tap Echo to sound the distant stone."
-        : "Press Q to sound the distant echo stone.";
+        : "Use an Echo to draw the guardian away.";
     } else if (!s.portal && distance(l.exit, s.player) < 1.25) {
       title = "Portal sealed";
       hint = "Collect the required crystals to open the stone seal.";

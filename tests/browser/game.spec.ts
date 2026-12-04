@@ -274,16 +274,16 @@ test("supports all requested viewports and responsive iframe sizing", async ({
   }
   expect(log).toEqual([]);
 });
-test("first-run guide, menu sizing, and Settings navigation remain usable", async ({
+test("on-demand guide, menu sizing, and Settings navigation remain usable", async ({
   page,
 }, info) => {
   test.skip(info.project.name !== "Chromium", "Layout checks run on Chromium.");
   await page.goto("/nested/game/?metrics");
   await playable(page);
-  await expect(
-    page.getByRole("complementary", { name: "Quick controls" }),
-  ).toBeVisible();
-  await expect(page.locator(".opening-controls kbd")).toHaveCount(3);
+  await expect(page.locator("#interface kbd")).toHaveCount(0);
+  await expect(page.locator(".hint")).not.toContainText(
+    /WASD|Hold C|Press E|Press Q/,
+  );
   await page.keyboard.press("h");
   await expect(
     page.getByRole("heading", { name: "How to play" }),

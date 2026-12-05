@@ -159,7 +159,7 @@ test("keyboard movement, collection, pause, restart and bounded render resources
   const log = errors(page);
   await page.goto("/nested/game/?metrics");
   await playable(page);
-  await expect(page.getByText("Move toward the first crystal")).toBeVisible();
+  await expect(page.getByText("Use WASD or Arrow Keys to move.")).toBeVisible();
   await page.keyboard.down("ArrowUp");
   await expect(page.locator("[data-value=count]")).toHaveText("1 / 3", {
     timeout: 15000,

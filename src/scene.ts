@@ -186,6 +186,15 @@ export class GameScene {
   scene = new T.Scene();
   camera = new T.PerspectiveCamera(36, 1, 0.1, 100);
   world = new T.Group();
+  private tutorialAnchor = new T.Vector3();
+  projectTutorialTarget(point: { x: number; z: number }, height: number) {
+    const p = this.tutorialAnchor
+      .set(point.x, height, point.z)
+      .project(this.camera);
+    if (p.z < -1 || p.z > 1 || Math.abs(p.x) > 0.91 || Math.abs(p.y) > 0.87)
+      return;
+    return { x: (p.x + 1) * 50, y: (1 - p.y) * 50 };
+  }
   private occlusion = new SmartOcclusion(this.world);
   private occlusionTargets: OcclusionTarget[] = [];
   private occlusionActive = false;

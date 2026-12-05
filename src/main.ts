@@ -1,9 +1,18 @@
+import {
+  firstTutorial,
+  tutorialCrystal,
+  tutorialProgress,
+  type TutorialStage,
+  type TutorialStep,
+} from "./tutorial";
 import { Audio } from "./audio";
 import { bindings, gameKeys, inputCode, matchesKey } from "./controls";
 import {
   campaign,
   createLevel,
   dailySeed,
+  key,
+  type Point,
   type Level,
   type Mode,
 } from "./levels";
@@ -144,6 +153,27 @@ const useTouchControls = () =>
   sawTouch;
 let touch = useTouchControls();
 let touchInput = touch;
+let tutorial: TutorialStep | undefined;
+let tutorialReplay = false;
+let tutorialVictory = false;
+let tutorialDistance = 0;
+let tutorialTarget: Point | undefined;
+function beginTutorial(replay = false) {
+  tutorial = replay ? "move" : firstTutorial(saves.value, sim);
+  tutorialReplay = replay;
+  tutorialDistance = replay ? sim.distance : 0;
+  tutorialTarget = undefined;
+  tutorialVictory = false;
+}
+function updateTutorialDisplay() {
+  ui.updateTutorial(
+    tutorial,
+    touchInput,
+    saves.value.settings.floatingStick,
+    sim.level.mode,
+  );
+}
+
 let viewportBlocked = false;
 let raf = 0;
 let last = 0;
@@ -190,6 +220,8 @@ const view = (): View => ({
   ad,
   touch,
   touchInput,
+  tutorial,
+  tutorialVictory,
   platformMuted: audio.platformMute,
 });
 function rewardAvailable() {
@@ -298,10 +330,11 @@ function trackTime(save: typeof saves.value) {
   trackedThrough = sim.time;
 }
 
-function persistAttempt(force = false) {
+function persistAttempt(force = false, stage?: TutorialStage) {
   if (!sessionStarted || cover || settled || sim.outcome) return;
   if (!force && sim.time - trackedThrough < snapshotInterval) return;
   if (
+    (!stage || stage === saves.value.tutorial) &&
     sim.time === trackedThrough &&
     saves.value.sessions[sim.level.mode]?.id === sessionId &&
     (sim.level.mode !== "daily" ||
@@ -323,6 +356,7 @@ function persistAttempt(force = false) {
   };
   saves.change((save) => {
     trackTime(save);
+    if (stage) save.tutorial = stage;
     save.lastMode = mode;
     save.sessions[mode] = structuredClone(session);
   });
@@ -336,6 +370,7 @@ function load(
 ) {
   if (resetRun) totals = { points: 0, time: 0, distance: 0 };
   sim = restored?.sim ?? new Simulation(level);
+  beginTutorial();
   if (restored) totals = restored.session.total;
   activity = nextActivity;
   sessionId = restored?.session.id ?? crypto.randomUUID();
@@ -431,11 +466,13 @@ function finish() {
     distance: totals.distance + sim.distance,
   };
   const won = sim.outcome === "win";
+  tutorialVictory = won && tutorial !== undefined;
   retryHint = retries.record(l, sim.failureCause);
   const best =
     l.mode === "endless" && lastRun.points > saves.value.endless.points;
   saves.change((s) => {
     trackTime(s);
+    if (tutorialVictory && !tutorialReplay) s.tutorial = "complete";
     if (s.sessions[l.mode]?.id === sessionId) delete s.sessions[l.mode];
     s.lastMode = l.mode;
     if (l.mode === "daily") {
@@ -619,6 +656,20 @@ async function action(value: string) {
     if (screen === "play") persistAttempt(true);
     controlsBack = screen;
     show("controls");
+    return;
+  }
+  if (value === "tutorial-skip" && tutorial) {
+    if (!tutorialReplay) persistAttempt(true, "skipped");
+    tutorial = undefined;
+    updateTutorialDisplay();
+    return;
+  }
+  if (value === "tutorial-replay" && screen === "controls") {
+    if (!sessionStarted || settled || sim.outcome) {
+      if (!resumeMode("story")) load(campaign[0]);
+    }
+    beginTutorial(!tutorial || tutorialReplay);
+    show("play");
     return;
   }
   if (value === "close-controls") {
@@ -886,6 +937,7 @@ function noteInput(isTouch: boolean) {
   if (touchInput === isTouch) return;
   touchInput = isTouch;
   ui.root.dataset.input = isTouch ? "touch" : "keyboard";
+  updateTutorialDisplay();
 }
 gameRoot.addEventListener(
   "pointerdown",
@@ -1059,7 +1111,23 @@ function frame(now: number) {
         event.type === "bonus" ||
         event.type === "portal",
     );
-    persistAttempt(saveEvent);
+    let stage: TutorialStep | undefined;
+    if (tutorial && !sim.outcome) {
+      const next = tutorialProgress(tutorial, sim, tutorialDistance);
+      if (next !== tutorial) {
+        tutorial = next;
+        tutorialTarget = undefined;
+        if (!tutorialReplay) stage = next;
+        updateTutorialDisplay();
+      }
+      if (
+        tutorial === "crystals" &&
+        (hudTime + elapsed > 0.065 || stage) &&
+        (!tutorialTarget || !sim.remaining.has(key(tutorialTarget)))
+      )
+        tutorialTarget = tutorialCrystal(sim);
+    }
+    persistAttempt(saveEvent || !!stage, stage);
     for (const e of sim.events) {
       scene.effect(e);
       if (e.type !== "win") audio.event(e, sim.player);
@@ -1102,6 +1170,23 @@ function frame(now: number) {
   }
   if (screen === "home") audio.update(0, 0, false);
   scene.paint(presentation ?? sim, dt, playing, elapsed);
+  if (screen === "play" && tutorial) {
+    const target =
+      tutorial === "move"
+        ? sim.player
+        : tutorial === "crystals"
+          ? tutorialTarget
+          : tutorial === "quiet"
+            ? sim.guardians[0]?.pos
+            : sim.level.exit;
+    ui.positionTutorialMarker(
+      target &&
+        scene.projectTutorialTarget(
+          target,
+          tutorial === "quiet" ? 3.6 : tutorial === "portal" ? 2.1 : 1.12,
+        ),
+    );
+  }
   if (previewCanvas && (previewAge += elapsed) > 0.19) {
     scene.copyPreview(
       previewCanvas,
@@ -1244,6 +1329,8 @@ async function start() {
   else {
     sessionStarted = true;
     sessionId = crypto.randomUUID();
+    runId = sessionId;
+    beginTutorial();
     show("play");
   }
   if (

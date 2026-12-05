@@ -1,3 +1,4 @@
+import { tutorialStages, type TutorialStage } from "./tutorial";
 import type { Quality } from "./scene";
 import { themes, type Level, type Mode } from "./levels";
 import { modes, readSession, saveBudget, type Session } from "./session";
@@ -155,6 +156,7 @@ export type Save = {
   version: 1;
   updated: number;
   intro: boolean;
+  tutorial?: TutorialStage;
   coins: number;
   stars: Record<number, number>;
   paid: Record<number, number>;
@@ -249,6 +251,7 @@ export function parseSave(raw: string | null): Save {
   fresh.updated = number(d.updated, Number.MAX_SAFE_INTEGER);
   fresh.coins = number(d.coins);
   fresh.intro = d.intro === true;
+  fresh.tutorial = tutorialStages.find((stage) => stage === d.tutorial);
   for (let i = 1; i <= 100; i++) {
     const stars = number(obj(d.stars)[i], 3);
     if (stars) {

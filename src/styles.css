@@ -425,7 +425,7 @@ select:focus-visible {
   box-shadow: inset 0 0 50px #f2234b68;
   z-index: -1;
 }
-.hint {
+:is(.hint, .tutorial-card) {
   position: absolute;
   left: 50%;
   bottom: var(--safe-bottom);
@@ -437,7 +437,7 @@ select:focus-visible {
   gap: 9px;
   padding: 7px 12px;
 }
-.hint svg {
+:is(.hint, .tutorial-card) svg {
   width: 32px;
   height: 32px;
   color: #fff0ad;
@@ -445,17 +445,17 @@ select:focus-visible {
   flex: none;
   filter: drop-shadow(0 2px #8e420a);
 }
-.hint strong,
-.hint small {
+:is(.hint, .tutorial-card) strong,
+:is(.hint, .tutorial-card) small {
   display: block;
   line-height: 1.2;
 }
-.hint strong {
+:is(.hint, .tutorial-card) strong {
   font-size: 0.95rem;
   color: #ffe384;
   font-weight: 900;
 }
-.hint small {
+:is(.hint, .tutorial-card) small {
   margin-top: 2px;
   color: #f4f2ff;
   font-size: 0.76rem;
@@ -589,7 +589,7 @@ select:focus-visible {
 #interface.left .touch {
   flex-direction: row-reverse;
 }
-#interface[data-touch="true"] .hint {
+#interface[data-touch="true"] :is(.hint, .tutorial-card) {
   max-width: min(
     430px,
     calc(
@@ -1380,11 +1380,11 @@ button.world-card:hover:not(:disabled) {
     min-height: 46px;
     padding-inline: 6px;
   }
-  #interface[data-touch="true"] .hint {
+  #interface[data-touch="true"] :is(.hint, .tutorial-card) {
     bottom: calc(var(--safe-bottom) + var(--touch-footprint) + 10px);
     max-width: calc(100% - 2 * max(var(--safe-left), var(--safe-right)));
   }
-  .hint {
+  :is(.hint, .tutorial-card) {
     padding: 6px 8px;
   }
   .adventure-body {
@@ -1488,7 +1488,7 @@ button.world-card:hover:not(:disabled) {
   }
 }
 @media (max-width: 560px) and (orientation: landscape) {
-  #interface[data-touch="true"] .hint {
+  #interface[data-touch="true"] :is(.hint, .tutorial-card) {
     bottom: calc(var(--safe-bottom) + var(--touch-footprint) + 10px);
     max-width: calc(100% - 2 * max(var(--safe-left), var(--safe-right)));
   }
@@ -1928,7 +1928,7 @@ button.world-card:hover:not(:disabled) {
       inset 0 0 0 2px #13183160,
       0 3px 9px #06071a70;
   }
-  #interface[data-touch="true"] .hint {
+  #interface[data-touch="true"] :is(.hint, .tutorial-card) {
     bottom: var(--safe-bottom);
     max-width: min(
       360px,
@@ -1942,14 +1942,14 @@ button.world-card:hover:not(:disabled) {
     );
     padding: 4px 8px;
   }
-  .hint svg {
+  :is(.hint, .tutorial-card) svg {
     width: 20px;
     height: 20px;
   }
-  .hint strong {
+  :is(.hint, .tutorial-card) strong {
     font-size: 0.79rem;
   }
-  .hint small {
+  :is(.hint, .tutorial-card) small {
     font-size: 0.68rem;
   }
   .panel {
@@ -2324,4 +2324,174 @@ button.world-card:hover:not(:disabled) {
   .achievement-cards {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+#interface[data-tutorial] .hint {
+  display: none;
+}
+.tutorial-card {
+  max-width: min(470px, calc(100% - var(--safe-left) - var(--safe-right)));
+  border-color: #a48ce7;
+  box-shadow: 0 5px 24px #080819ab;
+  z-index: 4;
+}
+.tutorial-card[hidden],
+.tutorial-marker[hidden] {
+  display: none;
+}
+.tutorial-content {
+  display: contents;
+}
+.tutorial-copy {
+  min-width: 0;
+}
+.tutorial-progress {
+  display: block;
+  color: #d8c7fb;
+  line-height: 1.15;
+  font-size: 0.63rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-bottom: 2px;
+}
+.tutorial-card .tutorial-skip {
+  pointer-events: auto;
+  min-height: 36px;
+  padding: 2px 6px;
+  border: 1px solid #a795d7;
+  border-radius: 7px;
+  background: #30234d;
+  color: #f7edff;
+  font: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+.tutorial-keys {
+  display: grid;
+  gap: 2px;
+  flex: none;
+}
+.tutorial-keys span {
+  display: flex;
+  gap: 2px;
+}
+.tutorial-keys i {
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 16px;
+  border: 1px solid #c7b8ed;
+  border-radius: 3px;
+  background: #332653;
+  color: #fff4cc;
+  font: 700 0.63rem/1 system-ui;
+}
+.tutorial-keys i:first-child {
+  animation: tutorial-key 2.7s ease-in-out infinite;
+}
+.tutorial-gesture {
+  display: grid;
+  place-items: center;
+  width: 33px;
+  height: 32px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid #9b85da;
+  background: #302856;
+}
+.tutorial-gesture svg {
+  width: 19px;
+  color: #fff4cf;
+  fill: none;
+  filter: none;
+  animation: tutorial-drag 2s ease-in-out infinite;
+}
+.tutorial-marker {
+  position: absolute;
+  transform: translate(-50%, -97%);
+  pointer-events: none;
+  color: #ffe29a;
+  filter: drop-shadow(0 1px 3px #120c2c);
+  z-index: 2;
+}
+.tutorial-marker svg {
+  width: clamp(14px, 3.6vmin, 27px);
+  height: clamp(14px, 3.6vmin, 27px);
+  transform: rotate(180deg);
+  animation: tutorial-pointer 1.8s ease-in-out infinite;
+}
+#interface[data-tutorial="crystals"] .crystal-pill,
+#interface[data-tutorial="quiet"] .noise,
+#interface[data-tutorial="move"][data-touch="true"][data-input="touch"]
+  .joystick {
+  outline: 2px solid #ffdb83;
+  outline-offset: 1px;
+}
+#interface[data-tutorial="crystals"] .tutorial-marker,
+#interface[data-tutorial="portal"] .tutorial-marker {
+  color: #a9f9ff;
+}
+.tutorial-victory {
+  color: #ffedac;
+  margin: 0.35rem 0;
+}
+@media (max-width: 650px), (max-height: 430px) {
+  .tutorial-card {
+    gap: 5px;
+  }
+  .tutorial-card .tutorial-skip {
+    min-height: 34px;
+  }
+  .tutorial-keys i {
+    width: 13px;
+    height: 14px;
+    font-size: 0.59rem;
+  }
+}
+@media (max-width: 490px) and (orientation: landscape) {
+  #interface[data-touch="true"] .tutorial-card {
+    bottom: calc(var(--safe-bottom) + var(--touch-footprint) + 5px);
+    max-width: calc(100% - var(--safe-left) - var(--safe-right));
+  }
+}
+@keyframes tutorial-key {
+  0%,
+  70%,
+  100% {
+    background: #332653;
+  }
+  20%,
+  42% {
+    background: #8252b5;
+  }
+}
+@keyframes tutorial-drag {
+  0%,
+  100% {
+    transform: translateX(-3px);
+  }
+  50% {
+    transform: translateX(4px);
+  }
+}
+@keyframes tutorial-pointer {
+  0%,
+  100% {
+    transform: translateY(0) rotate(180deg);
+  }
+  50% {
+    transform: translateY(-4px) rotate(180deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tutorial-keys i,
+  .tutorial-gesture svg,
+  .tutorial-marker svg {
+    animation: none;
+  }
+}
+#interface.reduced
+  :is(.tutorial-keys i, .tutorial-gesture svg, .tutorial-marker svg) {
+  animation: none;
 }

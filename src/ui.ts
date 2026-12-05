@@ -1,3 +1,4 @@
+import type { TutorialStep } from "./tutorial";
 import { bindings, movementLabels } from "./controls";
 import {
   campaign,
@@ -33,6 +34,8 @@ const paths: Record<string, string> = {
   play: '<path d="m7 4 14 8-14 8Z" fill="currentColor"/>',
   run: '<circle cx="16" cy="4.5" r="2"/><path d="m5 11 4-4 4 1 4 4h4m-8-4-3 6 5 3v4m-5-7-4 6H2"/>',
   hide: '<path d="M12 3c4 0 6 5 6 7l3 10H3l3-10c0-2 2-7 6-7Z"/><path d="M9 11h6"/>',
+  finger:
+    '<path d="M8 12V6a1.5 1.5 0 0 1 3 0v5h6a2.5 2.5 0 0 1 2.5 2.5v2a5.5 5.5 0 0 1-5.5 5.5h-2a3 3 0 0 1-2.4-1.2L5.2 14a1.6 1.6 0 0 1 2.4-2.1L10 14M3 7h2m8 0h2M9.5 1v2"/>',
   jump: '<path d="m5 12 7-7 7 7m-7-7v15"/>',
   cog: '<path d="m9 3-1 3-3 1-2 3 2 2-1 4 3 2 3-1 2 4 3-2 1-3h4l1-4-3-2V6l-4-1-2-3Z"/><circle cx="12" cy="12" r="3"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v1"/>',
@@ -123,6 +126,7 @@ const actionIcons: Record<string, string> = {
   settings: "cog",
   controls: "keyboard",
   "close-controls": "close",
+  "tutorial-replay": "restart",
   credits: "info",
   home: "home",
   restart: "restart",
@@ -205,6 +209,8 @@ export type View = {
   ad: boolean;
   touch: boolean;
   touchInput: boolean;
+  tutorial?: TutorialStep;
+  tutorialVictory: boolean;
   platformMuted: boolean;
 };
 const worldColor = (i: number) =>
@@ -323,9 +329,101 @@ const keyboardGuide = (level: Level, diagram = false) =>
 export class UI {
   last = new Map<string, string>();
   hud = false;
+  private tutorialCard?: HTMLElement;
+  private tutorialMarker?: HTMLElement;
+  private tutorialCopy = "";
+
   constructor(public root: HTMLElement) {}
+
+  updateTutorial(
+    step: TutorialStep | undefined,
+    touch: boolean,
+    floating: boolean,
+    mode: Mode,
+  ) {
+    if (!this.tutorialCard) return;
+    this.tutorialCard.hidden = !step;
+    if (!step) {
+      delete this.root.dataset.tutorial;
+      this.positionTutorialMarker(undefined);
+      return;
+    }
+    this.root.dataset.tutorial = step;
+    const signature = `${step}/${touch}/${floating}`;
+    if (this.tutorialCopy === signature) return;
+    this.tutorialCopy = signature;
+    const copy = {
+      move: [
+        1,
+        "Learn to move",
+        touch
+          ? "Touch and drag to move Glim."
+          : "Use WASD or Arrow Keys to move.",
+        touch
+          ? floating
+            ? "Start anywhere on the open playfield."
+            : "Drag the joystick in its corner."
+          : "",
+      ],
+      crystals: [
+        2,
+        "Collect blue crystals",
+        "Collect all blue crystals to unlock the exit.",
+        "",
+      ],
+      quiet: [
+        3,
+        mode === "rush"
+          ? "Stay quiet around the giant"
+          : "Stay quiet. Don’t wake the giant!",
+        mode === "rush"
+          ? "The giant starts awake in Rush. Walk quietly near cover."
+          : "Loud movement can wake the giant.",
+        touch
+          ? "Drag gently to sneak. Hold Run to sprint."
+          : "Walk with the movement keys. Hold Shift to sprint or C to sneak.",
+      ],
+      portal: [
+        4,
+        "Exit unlocked!",
+        "Walk through the glowing portal to escape.",
+        "",
+      ],
+    }[step];
+    const [number, title, message, note] = copy;
+    const illustration =
+      step === "move"
+        ? touch
+          ? `<i class="tutorial-gesture" aria-hidden="true">${icon("finger")}</i>`
+          : `<div class="tutorial-keys" aria-hidden="true">${Object.values(
+              movementLabels,
+            )
+              .map(
+                (keys) =>
+                  `<span>${keys.map((k) => `<i>${k}</i>`).join("")}</span>`,
+              )
+              .join("")}</div>`
+        : icon(step === "crystals" ? "gem" : step === "quiet" ? "eye" : "door");
+    this.tutorialCard.querySelector<HTMLElement>(
+      ".tutorial-content",
+    )!.innerHTML =
+      `${illustration}<div class="tutorial-copy" role="status"><span class="tutorial-progress">Tutorial · ${number}/5</span><strong>${title}</strong><small>${message}</small>${note ? `<small>${note}</small>` : ""}</div>`;
+  }
+
+  positionTutorialMarker(point: { x: number; y: number } | undefined) {
+    const marker = this.tutorialMarker;
+    if (!marker) return;
+    marker.hidden = !point;
+    if (point) {
+      marker.style.left = `${point.x.toFixed(2)}%`;
+      marker.style.top = `${point.y.toFixed(2)}%`;
+    }
+  }
   render(v: View, variant = 0) {
     this.last.clear();
+    this.tutorialCard = this.tutorialMarker = undefined;
+    this.tutorialCopy = "";
+    delete this.root.dataset.tutorial;
     this.root.classList.toggle("reduced", v.save.settings.reduced);
     this.root.dataset.threat = "calm";
     this.hud = v.screen === "play";
@@ -372,7 +470,17 @@ export class UI {
         ${l.decoys ? `<button data-control="decoy" aria-label="Decoy">${icon("spark")}<span>Echo</span></button>` : ""}
       </div></div>`
           : ""
-      }<div class="toast" aria-live="polite"></div>`;
+      }<div class="toast" aria-live="polite"></div><section class="hud-pill tutorial-card" aria-label="Interactive tutorial" hidden><div class="tutorial-content"></div><button class="tutorial-skip" type="button" data-action="tutorial-skip" aria-label="Skip Tutorial">Skip</button></section><div class="tutorial-marker" aria-hidden="true" hidden>${icon("jump")}</div>`;
+      this.tutorialCard =
+        this.root.querySelector<HTMLElement>(".tutorial-card")!;
+      this.tutorialMarker =
+        this.root.querySelector<HTMLElement>(".tutorial-marker")!;
+      this.updateTutorial(
+        v.tutorial,
+        v.touchInput,
+        save.settings.floatingStick,
+        l.mode,
+      );
       this.updateSound(save.settings.mute, v.platformMuted);
       this.tick(v);
       return;
@@ -429,7 +537,7 @@ export class UI {
       contents = wrap(
         "How to play",
         l.name,
-        `<p class="lead">Collect every blue crystal, then walk through the glowing arch.</p><div class="controls-reference">${v.touchInput ? `<p><strong>Drag the joystick</strong> to move. Hold <strong>Run</strong> to sprint and release it to walk. Tap <strong>Jump</strong>, <strong>Hide</strong>, <strong>Push</strong> or <strong>Echo</strong> when available. Use <strong>Pause</strong> to adjust the joystick or restart.</p><p>The fixed joystick stays in its corner. With Floating joystick enabled, start dragging anywhere on the open playfield.</p><details><summary>Keyboard controls</summary>${keyboardGuide(l, true)}</details>` : keyboardGuide(l, true) + (v.touch ? "<details><summary>Touch controls</summary><p>Drag the joystick to move and hold Run to sprint. Use the action buttons when they appear.</p></details>" : "")}</div><p>Teal markers lead to cover. The risky shortcut has optional golden crystals worth ${goldCrystalShards} shards each if you escape.</p><div class="menu-actions">${btn("close-controls", "Close controls", "primary")}</div>`,
+        `<p class="lead">Collect every blue crystal, then walk through the glowing arch.</p><div class="controls-reference">${v.touchInput ? `<p><strong>Drag the joystick</strong> to move. Hold <strong>Run</strong> to sprint and release it to walk. Tap <strong>Jump</strong>, <strong>Hide</strong>, <strong>Push</strong> or <strong>Echo</strong> when available. Use <strong>Pause</strong> to adjust the joystick or restart.</p><p>The fixed joystick stays in its corner. With Floating joystick enabled, start dragging anywhere on the open playfield.</p><details><summary>Keyboard controls</summary>${keyboardGuide(l, true)}</details>` : keyboardGuide(l, true) + (v.touch ? "<details><summary>Touch controls</summary><p>Drag the joystick to move and hold Run to sprint. Use the action buttons when they appear.</p></details>" : "")}</div><p>Teal markers lead to cover. The risky shortcut has optional golden crystals worth ${goldCrystalShards} shards each if you escape.</p><div class="menu-actions">${btn("close-controls", "Close controls", "primary")}${btn("tutorial-replay", "Replay Tutorial")}</div>`,
         "close-controls",
       );
     if (screen === "worlds" || screen === "levels") {
@@ -604,6 +712,7 @@ export class UI {
           ? "CAMPAIGN COMPLETE"
           : modeInfo[l.mode].title.toUpperCase(),
         `<p class="lead">${l.mode === "story" ? "Level " + l.n + " · " : ""}${l.name} · ${themes[l.world][0]}</p>
+   ${v.tutorialVictory ? `<p class="tutorial-victory"><span class="tutorial-progress">Tutorial · 5/5</span><strong>Well done! You’re ready for the adventure.</strong></p>` : ""}
    ${screen === "final" ? "<p>Glim carried the ancient light home.</p>" + campaignSummary(save) : won ? "" : `<p>${sim.reason}</p>`}
    ${won && r ? `<div class="result-stars" aria-label="${r.stars} stars">${[0, 1, 2].map((i) => `<i class="${i < r.stars ? "earned" : ""}">${icon("star")}</i>`).join("")}</div><p class="star-rule">1 star for escaping · +1 for 65% quiet time · +1 for peak noise below 55% and a time under 90s</p>` : ""}${row}
    ${daily ? `<p class="daily-result">${rewardExplanation} ${daily.previousBest === undefined ? "" : `Previous best ${daily.previousBest} · `}${daily.best === undefined ? "No personal best yet" : `Personal best ${daily.best}`}</p>` : ""}

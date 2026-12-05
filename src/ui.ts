@@ -13,10 +13,12 @@ import {
   type Mode,
 } from "./levels";
 import {
+  achievementProgress,
   campaignCompleted,
   medalDetails,
   skins,
   unlocked,
+  type DailySettlement,
   type Save,
 } from "./save";
 import type { Activity } from "./session";
@@ -56,10 +58,61 @@ const paths: Record<string, string> = {
   close: '<path d="m6 6 12 12m0-12L6 18"/>',
   crate:
     '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="m4 4 16 16M4 20 20 4"/>',
+  temple: '<path d="m2 8 10-5 10 5H2m2 12h16M6 10v8m6-8v8m6-8v8"/>',
+  cavern: '<path d="m2 19 7-14 3 5 4-7 6 16H2Zm7 0 3-5 3 5"/>',
+  frost:
+    '<path d="M12 2v20M3.3 7l17.4 10m0-10L3.3 17M8 4l4 4 4-4M8 20l4-4 4 4"/>',
+  flame:
+    '<path d="M12 22c-8 0-10-7-5-12 0 3 2 4 2 4 4-3 2-7 4-11 0 4 7 7 7 13 0 4-3 6-8 6Z"/>',
+  cloud: '<path d="M6 18a4 4 0 1 1 1-8 6 6 0 0 1 11-1 4.5 4.5 0 0 1 0 9H6Z"/>',
+  leaf: '<path d="M4 20c1-12 8-16 16-16 0 10-6 17-14 13m-2 3 10-10"/>',
+  echo: '<path d="M4 10h4l4-5v14l-4-5H4zm12-2q4 4 0 8m3-11q7 7 0 14"/>',
+  shields:
+    '<path d="m12 2 8 4v6c0 4-4 8-8 10-4-2-8-6-8-10V6Z"/><path d="m8 12 3 3 5-6"/>',
+  stack: '<path d="m3 8 9-4 9 4-9 4zm0 4 9 4 9-4m-18 4 9 4 9-4"/>',
+  three:
+    '<path d="m5 7 1 2 2 .2-1.5 1.6.4 2.2L5 12l-1.9 1 .4-2.2L2 9.2 4 9zm14 0 1 2 2 .2-1.5 1.6.4 2.2-1.9-1-1.9 1 .4-2.2L16 9.2l2-.2zm-7 5 1.6 3.4 3.7.5-2.7 2.6.7 3.7-3.3-1.8-3.3 1.8.7-3.7-2.7-2.6 3.7-.5Z"/>',
+  chest:
+    '<rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 12h18m-9-2v5"/>',
+  ribbon: '<circle cx="12" cy="9" r="6"/><path d="M7 13 5 22l7-3 7 3-2-9"/>',
+  infinity:
+    '<path d="M12 12c-2-3-4-5-6-5a5 5 0 0 0 0 10c2 0 4-2 6-5s4-5 6-5a5 5 0 0 1 0 10c-2 0-4-2-6-5Z"/>',
+  calendar:
+    '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4m-7 8 2 2 4-4"/>',
+  flag: '<path d="M5 22V3h13l-3 4 3 4H5"/>',
+  map: '<path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2Zm6-2v16m6-14v16"/>',
   expand: '<path d="M4 9V4h5m6 0h5v5m0 6v5h-5M4 15v5h5"/>',
 };
 export const icon = (name: string) =>
   `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] ?? paths.spark}</svg>`;
+const medalEmblems = [
+  "hide",
+  "eye",
+  "gem",
+  "run",
+  "sound",
+  "spark",
+  "door",
+  "stack",
+  "temple",
+  "cavern",
+  "frost",
+  "flame",
+  "cog",
+  "moon",
+  "cloud",
+  "leaf",
+  "echo",
+  "crown",
+  "three",
+  "chest",
+  "ribbon",
+  "trophy",
+  "infinity",
+  "calendar",
+  "flag",
+  "map",
+];
 const actionIcons: Record<string, string> = {
   continue: "play",
   pause: "pause",
@@ -141,6 +194,11 @@ export type View = {
   result?: ReturnType<typeof import("./simulation").score> & {
     walletBefore: number;
     walletAfter: number;
+    daily?: {
+      previousBest?: number;
+      best?: number;
+      settlement: DailySettlement;
+    };
   };
   total: { points: number; time: number; distance: number };
   reward: boolean;
@@ -195,14 +253,22 @@ function modeProgress(save: Save, mode: Mode) {
           ? `Resume checkpoint ${session.mission}`
           : `Resume run · Chamber ${session.mission} · ${session.total.points} banked run points`
     : "";
+  if (mode === "endless") {
+    const hasRunTracking =
+      !save.endless.points || save.endlessBestTime > 0 || save.endlessRuns > 0;
+    const hasTimeTracking =
+      !save.endless.points || save.activeSeconds.endless > 0;
+    const current = session
+      ? `${active} · ${attemptTime(session.total.time + session.state.time)} active`
+      : "No active run";
+    return `<small>${current}</small><small>Best score ${save.endless.points}</small><small>${hasRunTracking ? `Longest tracked run ${attemptTime(save.endlessBestTime)} · ${save.endlessRuns} runs ended` : "Historical duration and ended-run count unavailable"}</small><small>${hasTimeTracking ? `Tracked active time ${attemptTime(save.activeSeconds.endless)}` : "Historical active time unavailable"}</small>`;
+  }
   const progress =
     mode === "story"
       ? `${Object.keys(save.stars).length}/100 cleared`
       : mode === "daily"
         ? `${Object.keys(save.daily).length} daily records`
-        : mode === "rush"
-          ? `Checkpoint ${save.rush} · ${save.rush - 1} cleared`
-          : `Best score ${save.endless.points} · Longest tracked run ${attemptTime(save.endlessBestTime)} · ${save.endlessRuns} runs ended`;
+        : `Checkpoint ${save.rush} · ${save.rush - 1} cleared`;
   return `${active ? `<small>${active}</small>` : ""}<small>${progress}</small><small>Active time since update ${attemptTime(save.activeSeconds[mode])}</small>`;
 }
 function endgameActions(save: Save) {
@@ -475,12 +541,24 @@ export class UI {
         <div class="cards">${skins.map((skin, i) => `<div class="skin-card world-card" style="--world:#${skin.color.toString(16).padStart(6, "0")}"><i class="skin-orb"></i><div><b>${skin.name}</b><div class="skin-actions"><button class="btn plain" data-action="preview:${i}" aria-label="Preview ${skin.name}">${icon("eye")}Preview</button><button class="btn" data-action="skin:${i}" aria-label="${i === save.skin ? skin.name + " Equipped" : (save.owned.includes(i) ? "Equip " : "earned" in skin ? "Complete the campaign to unlock " : save.coins < skin.cost ? "Insufficient shards for " : "Buy ") + skin.name}" ${i === save.skin || (!save.owned.includes(i) && ("earned" in skin || save.coins < skin.cost)) ? "disabled" : ""}>${icon(save.owned.includes(i) ? "check" : "gem")}${i === save.skin ? "Equipped" : save.owned.includes(i) ? "Equip" : "earned" in skin ? "Complete the campaign" : (save.coins < skin.cost ? "Needs " : "") + skin.cost + " shards"}</button></div></div></div>`).join("")}</div>`,
       );
     }
-    if (screen === "achievements")
+    if (screen === "achievements") {
+      const entries = medalDetails.map(([name, description], i) => {
+        const earned = save.medals.includes(name);
+        const progress = achievementProgress(save, name);
+        return { name, description, earned, progress, emblem: medalEmblems[i] };
+      });
+      const earned = entries.filter((entry) => entry.earned).length;
+      const remaining = entries.length - earned;
       contents = wrap(
         "Achievements",
         "THE CHAMBER RECORD",
-        `<div class="cards">${medalDetails.map(([medal, description]) => `<div class="world-card">${icon(save.medals.includes(medal) ? "spark" : "lock")}<span><b>${medal}</b><small>${description}</small><small>${save.medals.includes(medal) ? "Earned" : "Locked"}</small></span></div>`).join("")}</div>`,
+        `<div class="achievement-summary"><strong>${earned}/${entries.length} earned</strong><span>${remaining} locked · ${remaining} remaining · ${Math.round((earned / entries.length) * 100)}% complete</span><progress aria-label="Achievement completion" value="${earned}" max="${entries.length}"></progress></div>
+        <fieldset class="achievement-filters"><legend>Show achievements</legend>${["All", "Earned", "Locked"].map((filter) => `<label><input type="radio" name="achievement-filter" value="${filter.toLowerCase()}" ${filter === "All" ? "checked" : ""}><span>${filter}</span></label>`).join("")}</fieldset>
+        <div class="cards achievement-cards">${entries.map(({ name, description, earned, progress, emblem }) => `<div class="world-card achievement-card" data-medal-state="${earned ? "earned" : "locked"}"><i class="achievement-emblem">${icon(emblem)}</i><div><b>${name}</b><small>${description}</small>${progress ? `<small class="achievement-progress">${progress}</small>` : ""}<small class="achievement-state">${icon(earned ? "check" : "lock")}${earned ? "Earned" : "Locked"}</small></div></div>`).join("")}<p class="achievement-empty" data-medal-state="empty-earned">No achievements earned yet.</p><p class="achievement-empty" data-medal-state="empty-locked">All achievements earned.</p></div>`,
+        "home",
+        "achievements-panel",
       );
+    }
     if (screen === "credits")
       contents = wrap(
         "Credits & privacy",
@@ -491,16 +569,26 @@ export class UI {
       const r = v.result;
       const won = screen !== "fail";
       const endless = l.mode === "endless";
-      const title =
-        screen === "final"
-          ? "The King is at rest"
-          : won
-            ? endless
-              ? "Portal secured"
-              : "Level Completed!"
-            : endless
-              ? "Endless results"
-              : "Try again, Glim!";
+      let title = won ? "Level Completed!" : "Try again, Glim!";
+      if (screen === "final") title = "The King is at rest";
+      if (endless) title = won ? "Portal secured" : "Endless results";
+      if (l.mode === "daily")
+        title = won ? "Daily Chamber completed" : "Daily attempt ended";
+      if (l.mode === "rush")
+        title = won ? "Checkpoint cleared" : "Giant Rush attempt ended";
+      const daily = r?.daily;
+      const rewardExplanation = daily
+        ? {
+            first: "First-clear reward banked.",
+            zero: "First clear recorded. This attempt earned zero shards.",
+            claimed:
+              "The first-clear reward was already settled for this UTC day.",
+            failed:
+              "Escape through the portal to qualify for today's first-clear reward.",
+            duplicate:
+              "This attempt was already recorded. The reward was not applied twice.",
+          }[daily.settlement]
+        : "";
       const row = r
         ? `<div class="result-stats"><span><b>${r.coins}</b> shards banked</span><span>Balance <b>${r.walletBefore} → ${r.walletAfter}</b></span><span><b>${quietDisplay(r.quiet)}</b> quiet time</span><span><b>${r.points}</b> mission points</span><span><b>${attemptTime(r.time)}</b> active time</span></div>
         <details class="result-details"><summary>Attempt details</summary><div class="result-stats"><span>Blue <b>${r.required} / ${r.requiredTotal}</b></span><span>Gold <b>${r.optional} / ${r.optionalTotal}</b></span><span>Contacts <b>${r.collisions}</b></span><span>Peak noise <b>${r.peak}%</b></span><span>Alerts <b>${r.alerts}</b></span><span>Chases <b>${r.chases}</b></span><span>Hazard hits <b>${r.hazardContacts}</b></span><span>Hides <b>${r.hides}</b></span></div></details>`
@@ -518,6 +606,7 @@ export class UI {
         `<p class="lead">${l.mode === "story" ? "Level " + l.n + " · " : ""}${l.name} · ${themes[l.world][0]}</p>
    ${screen === "final" ? "<p>Glim carried the ancient light home.</p>" + campaignSummary(save) : won ? "" : `<p>${sim.reason}</p>`}
    ${won && r ? `<div class="result-stars" aria-label="${r.stars} stars">${[0, 1, 2].map((i) => `<i class="${i < r.stars ? "earned" : ""}">${icon("star")}</i>`).join("")}</div><p class="star-rule">1 star for escaping · +1 for 65% quiet time · +1 for peak noise below 55% and a time under 90s</p>` : ""}${row}
+   ${daily ? `<p class="daily-result">${rewardExplanation} ${daily.previousBest === undefined ? "" : `Previous best ${daily.previousBest} · `}${daily.best === undefined ? "No personal best yet" : `Personal best ${daily.best}`}</p>` : ""}
    ${next && l.mode === "story" && v.activity !== "random" ? `<p class="result-next-destination">Next · Level ${l.n + 1} · ${campaign[l.n].name}</p>` : ""}
    ${endless ? `<p>Run ${Math.floor(v.total.time)}s · ${Math.floor(v.total.distance)}m · Best ${save.endless.points} points</p>` : ""}
    ${sim.awards.size ? `<p class="award-list">${[...sim.awards].join(" · ")}</p>` : ""}

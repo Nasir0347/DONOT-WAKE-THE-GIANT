@@ -423,6 +423,8 @@ function finish() {
   const stats = score(sim);
   const walletBefore = saves.value.coins;
   const l = sim.level;
+  const dailyPreviousBest = saves.value.daily[l.seed];
+  let daily: NonNullable<View["result"]>["daily"];
   lastRun = {
     points: totals.points + stats.points,
     time: totals.time + stats.time,
@@ -436,8 +438,21 @@ function finish() {
     trackTime(s);
     if (s.sessions[l.mode]?.id === sessionId) delete s.sessions[l.mode];
     s.lastMode = l.mode;
-    if (l.mode === "daily")
-      settleDailyAttempt(s, l.seed, sessionId, won, stats.points, stats.coins);
+    if (l.mode === "daily") {
+      const settlement = settleDailyAttempt(
+        s,
+        l.seed,
+        sessionId,
+        won,
+        stats.points,
+        stats.coins,
+      );
+      daily = {
+        previousBest: dailyPreviousBest,
+        best: s.daily[l.seed],
+        settlement,
+      };
+    }
     if (l.mode === "endless") {
       s.endlessBestTime = Math.max(s.endlessBestTime, Math.floor(lastRun.time));
       s.endlessBestChamber = Math.max(s.endlessBestChamber, l.n);
@@ -488,6 +503,7 @@ function finish() {
     coins: walletAfter - walletBefore,
     walletBefore,
     walletAfter,
+    daily,
   };
   if (won && l.mode === "story") {
     platform.progress(Object.keys(saves.value.stars).length);

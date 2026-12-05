@@ -61,6 +61,54 @@ export const medalDetails: [string, string][] = [
   ["Legendary Explorer", "Complete all 100 Story missions."],
 ];
 export const medals = medalDetails.map(([name]) => name);
+export function achievementProgress(save: Save, name: string) {
+  const earned = save.medals.includes(name);
+  const show = (value: number, goal: number, unit: string) =>
+    `${earned ? goal : Math.min(value, goal)} / ${goal} ${unit}`;
+  const stars = Object.values(save.stars);
+  const world = worldMilestones.indexOf(name);
+  if (world >= 0)
+    return show(
+      Number(Boolean(save.stars[(world + 1) * 10])),
+      1,
+      "world finale",
+    );
+  switch (name) {
+    case "First Escape":
+      return show(Number(Boolean(save.stars[1])), 1, "chamber");
+    case "Five Chambers":
+      return show(stars.length, 5, "chambers");
+    case "Triple Star":
+      return show(Math.max(0, ...stars), 3, "stars in one chamber");
+    case "Treasure Hunter":
+      return show(
+        stars.reduce((a, b) => a + b, 0),
+        30,
+        "story stars",
+      );
+    case "Silent Master":
+      return show(
+        stars.reduce((a, b) => a + b, 0),
+        100,
+        "story stars",
+      );
+    case "Flawless Campaign":
+      return `${stars.reduce((a, b) => a + b, 0)} / 300 story stars`;
+    case "Endless Explorer":
+      return show(
+        Math.max(0, (save.sessions.endless?.mission ?? 1) - 1),
+        5,
+        earned ? "chambers in one run" : "chambers in current run",
+      );
+    case "Daily Escape":
+      return show(Object.keys(save.daily).length, 1, "daily clear");
+    case "Rush Veteran":
+      return show(save.rush, 5, "checkpoint");
+    case "Legendary Explorer":
+      return `${stars.length} / 100 Story missions`;
+  }
+}
+
 export function milestones(save: Save, level: Level, stars: number) {
   const earned: string[] = [];
   if (level.mode === "story") {
@@ -443,6 +491,13 @@ export function trackDailyAttempt(
   return stats;
 }
 
+export type DailySettlement =
+  | "first"
+  | "zero"
+  | "claimed"
+  | "failed"
+  | "duplicate";
+
 export function settleDailyAttempt(
   save: Save,
   seed: number,
@@ -450,17 +505,19 @@ export function settleDailyAttempt(
   won: boolean,
   points: number,
   coins: number,
-) {
+): DailySettlement {
   const stats = trackDailyAttempt(save, seed, id, 0);
-  if (stats.settled) return;
+  if (stats.settled) return "duplicate";
   stats.settled = true;
   if (!won) {
     stats.failed++;
-    return;
+    return "failed";
   }
   stats.completed++;
-  if (save.daily[seed] === undefined) save.coins += coins;
+  const firstClear = save.daily[seed] === undefined;
+  if (firstClear) save.coins += coins;
   save.daily[seed] = Math.max(points, save.daily[seed] ?? 0);
+  return firstClear ? (coins > 0 ? "first" : "zero") : "claimed";
 }
 
 export function applyStoryReward(

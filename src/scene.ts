@@ -17,6 +17,7 @@ import {
   type Point,
 } from "./levels";
 import { sandstone } from "./sandstone";
+import { SmartOcclusion, type OcclusionTarget } from "./smart-occlusion";
 import { trapMotion } from "./trap-motion";
 import {
   escapeDuration,
@@ -31,6 +32,8 @@ import {
   searchPower,
   type Beam,
 } from "./guardian-visual";
+const distanceFromPlayer = (sim: Simulation, p: Point) =>
+  Math.hypot(p.x - sim.player.x, p.z - sim.player.z);
 export type Quality = "auto" | "low" | "medium" | "high";
 const sizes = <M extends T.Object3D>(
   mesh: M,
@@ -183,6 +186,13 @@ export class GameScene {
   scene = new T.Scene();
   camera = new T.PerspectiveCamera(36, 1, 0.1, 100);
   world = new T.Group();
+  private occlusion = new SmartOcclusion(this.world);
+  private occlusionTargets: OcclusionTarget[] = [];
+  private occlusionActive = false;
+  occlusionEnabled = true;
+  occlusionStats() {
+    return this.occlusion.stats();
+  }
   level!: Level;
   player = new T.Group();
   orb = new T.Group();
@@ -770,6 +780,7 @@ export class GameScene {
         gem,
       );
     this.treasure.set(key(p), root);
+    this.occlusionTargets.push({ object: gem, kind: bonus ? "gold" : "blue" });
   }
   trim!: T.MeshStandardMaterial;
   stone!: T.MeshStandardMaterial;
@@ -1489,6 +1500,9 @@ export class GameScene {
     });
   }
   load(level: Level, quality: Quality, color: number) {
+    this.occlusion.clear();
+    this.occlusionTargets = [];
+    this.occlusionActive = false;
     this.reachSide = undefined;
     this.catchRest = undefined;
     this.hasGrip = false;
@@ -1790,6 +1804,7 @@ export class GameScene {
     this.materials.add(flameOuter);
     this.materials.add(flameCore);
     const pillar = (x: number, z: number, h: number, lamp: boolean) => {
+      this.occlusion.addPillar(x, z, h);
       this.shadow(this.world, x, z, 1.23, 1.23);
       this.mesh("block", this.dark, x, 0.1, z, 0.81, 0.2, 0.82);
       this.mesh("obstacle", coping, x, 0.23, z, 0.73, 0.1, 0.72);
@@ -1846,6 +1861,7 @@ export class GameScene {
         this.mesh("block", this.stone, i, 0.91, -5.83, 0.83, 0.4, 0.36);
     }
     for (const p of level.walls) {
+      this.occlusion.addPillar(p.x, p.z, 0.71, wallHalfSize, wallHalfSize);
       this.shadow(this.world, p.x, p.z, 1.35, 1.14);
       this.mesh(
         "obstacle",
@@ -2085,6 +2101,7 @@ export class GameScene {
     this.portal = new T.Group();
     place(this.portal, level.exit.x, 0.055, level.exit.z + portalPost.z);
     this.world.add(this.portal);
+    this.occlusionTargets.push({ object: this.portal, kind: "exit" });
     this.seal = this.mesh(
       "obstacle",
       lockStone,
@@ -2168,6 +2185,10 @@ export class GameScene {
     this.glow(this.portal, rune, 0, 1.47, 0, 2.8, 0.2);
     this.giants = level.guardians.map((p, i) =>
       this.makeGuardian(p, level.world, i),
+    );
+    this.occlusion.setGuardians(
+      this.giants.map((g) => g.root),
+      this.boxes,
     );
     this.player = new T.Group();
     this.orb = new T.Group();
@@ -2451,6 +2472,8 @@ export class GameScene {
     }
   }
   resetVisuals() {
+    this.occlusion.reset();
+    this.occlusionActive = false;
     this.reachSide = undefined;
     this.catchRest = undefined;
     this.hasGrip = false;
@@ -3036,6 +3059,37 @@ export class GameScene {
         this.camera.updateProjectionMatrix();
       }
     }
+    const assist =
+      this.occlusionEnabled &&
+      playing &&
+      !this.cover &&
+      !sim.catching &&
+      !sim.outcome;
+    if (assist) {
+      this.occlusion.update({
+        camera: this.camera,
+        orb: this.orb,
+        targets: this.occlusionTargets,
+        eligible: (object, kind) => {
+          if (sim.hidden) return false;
+          const parent = kind === "exit" ? object : object.parent!;
+          if (kind === "exit" ? !sim.portal : !parent.visible) return false;
+          const p =
+            kind === "exit"
+              ? sim.level.exit
+              : { x: parent.position.x, z: parent.position.z };
+          return (
+            distanceFromPlayer(sim, p) <
+              (kind === "gold" ? 1.6 : kind === "exit" ? 5.2 : 3.25) &&
+            sim.canWalkSegment(p, sim.player)
+          );
+        },
+        dt,
+        reduced: this.reduced,
+        low: this.quality === "low" || this.software,
+      });
+    } else if (this.occlusionActive) this.occlusion.reset();
+    this.occlusionActive = assist;
     this.renderer.render(this.scene, this.camera);
     if (playing && dt > 0) {
       this.samples.push(frameTime * 1000);

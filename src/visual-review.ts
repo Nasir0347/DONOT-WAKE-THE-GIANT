@@ -7,6 +7,7 @@ import {
   type Hazard,
   type Level,
   type Point,
+  type Mode,
 } from "./levels";
 import { idle, Simulation } from "./simulation";
 import type { Screen } from "./ui";
@@ -149,6 +150,61 @@ export function installVisualReview(hooks: Hooks) {
       scene.camera.lookAt(...focus);
       scene.renderer.render(scene.scene, scene.camera);
       return scene.renderer.domElement.toDataURL("image/png");
+    },
+    giantOcclusionReview(options: {
+      subject: string;
+      enabled: boolean;
+      world?: number;
+      mode?: Mode;
+      low?: boolean;
+    }) {
+      const {
+        subject,
+        enabled,
+        world = 0,
+        mode = "story",
+        low = false,
+      } = options;
+      const level =
+        mode === "story"
+          ? campaign[world * 10 + 4]
+          : createLevel(
+              mode === "daily" ? 1 : world + 1,
+              mode,
+              mode === "daily" ? 20261210 + world : 4201,
+            );
+      hooks.load(level);
+      const { scene } = hooks;
+      const sim = hooks.current();
+      scene.occlusionEnabled = enabled;
+      if (low) scene.setQuality("low");
+      let point = level.spawn;
+      if (subject === "blue") point = level.treasures[0];
+      if (subject === "gold") point = level.fork.bonus[0];
+      if (subject === "exit") {
+        point = level.exit;
+        sim.portal = true;
+      }
+      sim.player =
+        subject === "exit"
+          ? { x: point.x, z: point.z + 0.67 }
+          : { x: point.x - 0.3, z: point.z - 0.24 };
+      if (subject === "normal")
+        sim.guardians[0].pos = { x: point.x - 4, z: point.z - 4 };
+      else sim.guardians[0].pos = { x: point.x + 0.25, z: point.z + 1.23 };
+      if (sim.guardians[1])
+        sim.guardians[1].pos = { x: point.x + 0.12, z: point.z + 0.95 };
+      if (subject === "pursuit") sim.transition(sim.guardians[0], "Chasing");
+      for (let index = 0; index < 15; index++) scene.paint(sim, 1 / 60, true);
+      return scene.occlusionStats();
+    },
+    giantOcclusionRestore() {
+      const sim = hooks.current();
+      for (const guardian of sim.guardians)
+        guardian.pos = { x: sim.player.x - 5, z: sim.player.z - 4 };
+      for (let index = 0; index < 24; index++)
+        hooks.scene.paint(sim, 1 / 60, true);
+      return hooks.scene.occlusionStats();
     },
     giantVisualReview(view: string) {
       if (/^mission-[1-9]\d{0,2}$/.test(view)) {
